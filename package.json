@@ -1,0 +1,31 @@
+{
+  "name": "lark-agent-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Dual-platform Feishu & Lark WebSocket bridge for Claude Agent SDK and OpenAI Codex SDK on local Mac mini",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.all.json --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "setup": "tsx scripts/setup.ts",
+    "doctor": "tsx scripts/doctor.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.353",
+    "@larksuiteoapi/node-sdk": "^1.78.0",
+    "@openai/codex-sdk": "^0.179.0",
+    "dingtalk-stream": "^2.1.6-beta.1",
+    "dotenv": "^18.0.10"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}
