@@ -40,6 +40,10 @@ import {
   LedgerStore,
 } from "./ledger-store.js";
 import {
+  getEffectiveRosterMembers,
+  GroupPmOrchestrator,
+} from "./pm-orchestrator.js";
+import {
   getRoleCardColor,
   ROLE_REGISTRY,
 } from "./registry.js";
@@ -1249,6 +1253,156 @@ export class TwitterSquadCoordinator {
           ownerBridge: params.bridge,
           chatId: params.chatId,
         });
+      }
+
+      if (params.role.key === "group-pm") {
+        const pmOrchestrator = new GroupPmOrchestrator();
+        const mem = this.employeeMemory.formatForPrompt(params.chatId);
+        const chatHistory = await this.buildGroupHistoryContext(params.chatId, params.bridge);
+        const mountedKeys = Array.from(this.bridges.keys());
+        const allowedMembers = getEffectiveRosterMembers(
+          job.channelContext ?? "twitter",
+          mountedKeys.length > 0 ? mountedKeys : undefined,
+        );
+        const pmRes = await pmOrchestrator.run({
+          bossBrief: params.prompt,
+          channelContext: job.channelContext ?? "twitter",
+          chatName: params.chatName,
+          chatHistory,
+          memoryContext: mem.block,
+          ledgerSnapshot: params.ledgerSnapshot,
+          attachmentPaths: params.attachmentPaths,
+          allowedMembers,
+          roles: this.roles,
+          signal: abortController.signal,
+          onProgress: async (statusText) => {
+            const info = this.progressMsgByJob.get(jobId);
+            if (!info) return;
+            await info.ownerBridge.patchCard(
+              info.messageId,
+              buildProgressCard({
+                title: params.role.displayName,
+                subtitle: params.chatName,
+                statusText,
+                color: getRoleCardColor("group-pm"),
+              }),
+            );
+          },
+          executeRole: async (sub) => {
+            const subLedger =
+              sub.role.key === "accountant"
+                ? params.ledgerSnapshot ??
+                  this.ledger.formatSnapshotForPrompt(currentYearMonth(), [], params.chatId)
+                : undefined;
+            return this.runner.execute({
+              role: sub.role,
+              prompt: sub.prompt,
+              bossBrief: sub.bossBrief,
+              channelContext: job.channelContext,
+              chatName: params.chatName,
+              chatHistory,
+              memoryContext: mem.block,
+              memoryAppliedCount: mem.appliedCount,
+              ledgerSnapshot: subLedger,
+              transcriptContext: sub.transcriptContext,
+              attachmentPaths: params.attachmentPaths,
+              generatedImagePaths: sub.generatedImagePaths,
+              isFinalQaRound: sub.isFinalQaRound,
+              signal: abortController.signal,
+            });
+          },
+        });
+
+        const verdictStatus: CardVerdictStatus =
+          pmRes.finalStatus === "blocked"
+            ? "blocked"
+            : pmRes.finalStatus === "revise"
+              ? "revise"
+              : params.hasLedgerDuplicate
+                ? "duplicate"
+                : pmRes.finalStatus === "pass"
+                  ? "pass"
+                  : "normal";
+        const archivePath = this.archiveJobStep(
+          job,
+          params.role,
+          pmRes.stepResults.map((r) => `### ${this.roles[r.roleKey].displayName}\n${r.cleanText}`).join("\n\n") ||
+            pmRes.finalText,
+          pmRes.plan.steps.map((s) => s.role).join(" → ") || "claude-opus-5-6",
+        );
+        const jobMeta = {
+          jobId,
+          chatId: params.chatId,
+          archivePath,
+          lastText: pmRes.finalText,
+          roleKey: params.role.key,
+        };
+        this.lastJobByChat.set(params.chatId, jobMeta);
+        this.jobsById.set(jobId, jobMeta);
+        this.lastActiveBotByChat.set(params.chatId, {
+          roleKey: params.role.key,
+          messageTs: Date.now(),
+        });
+        this.memory.record(params.chatId, {
+          senderType: "bot",
+          senderName: params.role.displayName,
+          text: redactSensitiveText(pmRes.finalText),
+          imagePath: pmRes.generatedImagePaths[0],
+        });
+
+        const footerParts: string[] = [];
+        if (pmRes.executedRoles.length > 0) {
+          footerParts.push(
+            `已协同：${pmRes.executedRoles.map((r) => this.roles[r].displayName).join(" → ")}`,
+          );
+        }
+        if (mem.appliedCount > 0) {
+          footerParts.push(`已参考公司 ${mem.appliedCount} 条相关规则`);
+        }
+        const finalCard = buildLarkSchema2Card({
+          title:
+            verdictStatus === "blocked"
+              ? "🔴 群组总理（已拦停待确认）"
+              : verdictStatus === "revise"
+                ? "⚠️ 群组总理（待修改确认）"
+                : verdictStatus === "pass"
+                  ? "✅ 群组总理（已把关可直接拍板）"
+                  : params.role.displayName,
+          subtitle: params.chatName,
+          markdown: pmRes.finalText,
+          color:
+            verdictStatus === "blocked"
+              ? "red"
+              : verdictStatus === "revise" || verdictStatus === "duplicate"
+                ? "orange"
+                : getRoleCardColor("group-pm"),
+          roleKey: params.role.key,
+          jobId,
+          footerNote: footerParts.length > 0 ? footerParts.join(" · ") : undefined,
+          buttons: getDefaultRoleButtons(
+            params.role.key,
+            pmRes.stepResults.length > 1,
+            simplified,
+            verdictStatus,
+          ),
+          simplified,
+          verdictStatus,
+        });
+        const info = this.progressMsgByJob.get(jobId);
+        let delivered = false;
+        if (info) {
+          delivered = await info.ownerBridge.patchCard(info.messageId, finalCard);
+        }
+        if (!delivered) {
+          await params.bridge.sendCard(params.chatId, finalCard, params.replyToId);
+        }
+        for (const imgPath of pmRes.generatedImagePaths) {
+          await params.bridge.sendImage(params.chatId, imgPath, params.replyToId);
+        }
+        for (const vidPath of pmRes.generatedVideoPaths) {
+          await params.bridge.sendFile(params.chatId, vidPath, params.replyToId);
+        }
+        return;
       }
 
       await this.orchestrator.runChain({

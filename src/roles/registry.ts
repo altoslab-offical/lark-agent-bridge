@@ -69,6 +69,41 @@ export interface RoleRegistryEntry {
  * and its trained `playbook.md` + `evals.jsonl` created via `npm run role:new`).
  */
 export const ROLE_REGISTRY: Record<RoleKey, RoleRegistryEntry> = {
+  "group-pm": {
+    displayName: "群組總理",
+    title: "群组总负责人（顶级产品经理 / 幕僚长）",
+    department: "pm",
+    envToken: "GROUP_PM",
+    provider: "anthropic",
+    model: "claude-opus-5-6",
+    fallbackModel: "claude-sonnet-5-6",
+    playbookRelPath: "roles/pm/group-pm.md",
+    humanize: false,
+    autoWebBrowse: true,
+    riskLevel: "R1",
+    cardColor: "violet",
+    allowedHandoffTargets: [
+      "topic-scout",
+      "copywriter",
+      "visual-designer",
+      "auto-reply",
+      "qa-director",
+      "patrol-humor",
+      "youtube-script",
+      "accountant",
+      "legal-counsel",
+    ],
+    description: "理解每个群组定位与可协作角色清单，把老板一句话拆解并调度群内专员一条龙闭环交付",
+    buttons: [
+      { action: "approve", labelZhCn: "定稿", labelZhTw: "定稿", style: "primary", hideWhenUnsafe: true },
+      { action: "shorten", labelZhCn: "改短一点", labelZhTw: "改短一點" },
+    ],
+    approveReply: {
+      zhCn: "好的老板，这版已拍板定稿！要定闹钟提醒发或接着推下一步，直接跟我说就行。",
+      zhTw: "好的老闆，這版已拍板定稿！要定鬧鐘提醒發或接著推下一步，直接跟我說就行。",
+    },
+    approveToast: { zhCn: "已拍板定稿", zhTw: "已拍板定稿" },
+  },
   "topic-scout": {
     displayName: "熱門話題 選題",
     title: "跨平台 24h 热点雷达与选题编辑",

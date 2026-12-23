@@ -159,6 +159,7 @@ npm run role:new -- --key procurement-specialist --dept procurement --name "采�
    - `cardColor`、`buttons`（含 `hideWhenUnsafe` 自动在阻断/退件/跳过/重复时隐藏批准按钮）
    - `approveReply` / `approveToast`（简繁体专属确认文案）
 3. `.env.example`（仅占位符）与本机 `.env`（`chmod 600`）。
+4. [`src/roles/pm-orchestrator.ts`](./src/roles/pm-orchestrator.ts)：把新角色（或新群组）同步登记进 `GROUP_ROSTERS`，确保每群统一总窗口 `group-pm`（`群组总理`）知道谁能干活、并保持敏感部门（`accounting` / `legal`）单专员绝对隔离。
 
 *(提醒：若只改本机特定群组绑定，写进 `data/chat-contexts.json`，勿硬编码进公开 git。)*
 

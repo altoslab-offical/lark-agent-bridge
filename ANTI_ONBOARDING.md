@@ -1,7 +1,7 @@
 # ANTI_ONBOARDING.md — 給接手方 Antigravity（`anti`）的全自動部署與建置指令書
 
 > **給接手方 `anti` 的最高指令**：
-> - **全新部署 / 搬遷現有 9 隻職位 Bot** → 照本手冊 Phase 1 → Phase 6 執行。
+> - **全新部署 / 搬遷現有 10 隻職位 Bot（9 隻專員＋每群統一總窗口 `群組總理` `group-pm`）** → 照本手冊 Phase 1 → Phase 6 執行。
 > - **老闆要「新增任意新職位 AI 員工」（如 HR 招聘、採購、銷售、投研、客服、電商、PR 等）** → 先完整閱讀 [**ROLE_FACTORY.md**](./ROLE_FACTORY.md)，用 `npm run role:new` 建立骨架並按 12 章培訓＋Scorecard（≥90 分）驗收通過後再上線！
 >
 > 你的任務是在這台新 Mac mini 上**全自動**把整套「**多職位 AI 員工團隊 × 業務與行政群組（+ 飛書 / 釘釘雙 Bot）**」架起來、連通、測試到**老闆可直接驗收的最高品質**。
@@ -26,7 +26,7 @@
 1. 凡是你能透過終端機或瀏覽器子代理自動拿到的資料（App ID、點眼睛圖示讀取 App Secret、開權限、綁長連接事件與回調、提交發布、拉 Bot 入群、跑測試、抓 group chat_id），一律由你自己自動完成，不要叫我手動去複製或點擊。
 2. 只有在需要我掃碼登入、管理員點核准、或提供外部 API Key（Anthropic / OpenAI / xAI Grok / BytePlus Seedance）時，才一次列出清單向我要。
 3. 絕不可把任何 Secret / API Key 原文印在回覆或 log 中，`.env` 權限必須鎖定 0600。
-4. 全部完成後，用 API 與群組現場實測驗證：9/9 Bot 可讀群組名稱與歷史（im:chat:readonly + im:message.group_msg）、Schema 2.0 按鈕卡片正常顯示、去 AI 味分數 slop=0、且零錯誤後再向我回報。
+4. 全部完成後，用 API 與群組現場實測驗證：全部已掛載 Bot（含 `群組總理`）可讀群組名稱與歷史（im:chat:readonly + im:message.group_msg）、Schema 2.0 按鈕卡片正常顯示、去 AI 味分數 slop=0、且零錯誤後再向我回報。
 ```
 
 ---
@@ -39,8 +39,9 @@
 0. **單一來源註冊表（[`src/roles/registry.ts`](./src/roles/registry.ts)）＋ 全能力自主取證**：
    - 全部職位的模型、`reasoningEffort`、`humanize` 旗標、`autoWebBrowse`（預設 `true`）、`riskLevel`（`R0–R3`）、`allowedHandoffTargets`、卡片顏色、按鈕、`approveReply` 與環境變數名稱都集中在 `ROLE_REGISTRY`，搭配 `npm run role:new` / `npm run role:check` / `npm run role:eval` 擴充任何新職位（詳見 [**ROLE_FACTORY.md**](./ROLE_FACTORY.md)）。
    - **絕不甩活給老闆（API 能做的全部自動做完）**：[`src/roles/tools/web-browse.ts`](./src/roles/tools/web-browse.ts) 提供 SSRF 安全開網頁（含 Jina Reader SPA 回退）＋ `gpt-6.2-sol` 即時聯網查證；[`src/roles/role-runner.ts`](./src/roles/role-runner.ts) 原生支援 **PDF / 圖片 / TXT / CSV 附件直讀**與 **Seedance 2.6 實體 `.mp4` 生成回傳**（`bridge.sendFile()`）；[`anti-ai-lint.ts`](./src/roles/anti-ai-lint.ts) 自動攔截「请老板自己去查 / 我无法打开网页」等推卸話術。
-1. **一職位一 Bot（獨立身分、獨立頭像、真實互 `@` 分工）**：
-   - 7 大業務與行政群組共用 **9 隻職位 Bot**（核心職位跨群複用，不重複亂建 25 隻 Bot 浪費管理員審核）。
+1. **一職位一 Bot（獨立身分、獨立頭像、每群統一總窗口 `群組總理`＋真實互 `@` 分工）**：
+   - 7 大業務與行政群組共用 **9 隻專員 Bot ＋ 1 隻跨群統一總理 PM Bot（`group-pm`，`claude-opus-5-6`）**（核心職位跨群複用，不重複亂建 25 隻 Bot 浪費管理員審核）。
+   - **統一總窗口編排（[`src/roles/pm-orchestrator.ts`](./src/roles/pm-orchestrator.ts)）**：老闆只需呼叫 `群組總理`，由 `GROUP_ROSTERS` 嚴格白名單控管本群可用專員（`accounting` / `legal` 強制單專員隔離，絕不跨部門洩漏），自動完成「拆單 → 最少足夠專員執行 → 單輪 QA 返工 → 忠實彙總交付」，遇 `blocked`/`revise` 立即攔停並過濾未通過圖片/影片與批准按鈕。
    - **解決 Lark/Feishu 平台封鎖 Bot-to-Bot 事件的坑**：Lark 預設不推播機器人發出的 `im.message.receive_v1`（防死循環）。本專案用 [`src/roles/handoff-bus.ts`](./src/roles/handoff-bus.ts) 雙軌解決：
      - **視覺上**：Bot A 在群組發出真實 `<at user_id="ou_...">` 標籤點名 Bot B。
      - **底層上**：同進程 Handoff Bus 直接把結構化產出、來源 URL、實體圖片路徑交給 Bot B 佇列（內建防死循環 `maxHops=9`、`maxQaRetries=2`）。
@@ -72,7 +73,7 @@
 
 ---
 
-## 2. 9 隻職位 Bot 與模型最強能力配置表
+## 2. 10 隻職位 Bot 與模型最強能力配置表
 
 | # | `.env` 前綴 (`LARK_ROLE_*`) | Bot 名稱 | 描述 | 主力模型與關鍵參數 | 不可取代的強項 |
 | :-: | :--- | :--- | :--- | :--- | :--- |
@@ -85,18 +86,19 @@
 | 7 | `YOUTUBE_SCRIPT` | `YouTube 腳本` | `YouTube 高留存爆款腳本與分鏡編劇` | **`claude-opus-5-6`** + **`dreamina-seedance-2-6-261215`** (`seedance-gen.ts`) | 高留存 60s Shorts 分鏡，回「拍」產出逐鏡 Seedance 2.6 開拍包 |
 | 8 | `ACCOUNTANT` | `會計專員` | `薪資計算、公司進帳與公司支出財務秘書` | **`gpt-6.3-astra`** (`reasoning:medium` + 發票圖片 OCR) | 雙幣別不亂加、會讀群組歷史自動抓重複記帳、區分大陸/台灣稅務社保 |
 | 9 | `LEGAL_COUNSEL` | `法務專員` | `合約生成與合約檢查法務特助` | **`claude-opus-5-6`** (長文本＋自我檢核) | 紅黃綠燈快篩、抓無限賠償/IP/自動續約陷阱、回「寫信」起草修改函 |
+| 10 | `GROUP_PM` | `群組總理` | `每群統一總窗口 PM 與幕僚長` | **`claude-opus-5-6`**（備援 `claude-sonnet-5-6`）＋ `autoWebBrowse: true` | 老闆只叫這一人；理解本群定位與 `GROUP_ROSTERS` 隔離邊界，自動拆單、盯 QA 返工、攔截風險並忠實彙總 |
 
-### 7 大群組掛載矩陣
+### 7 大群組掛載矩陣（若已建立 `GROUP_PM` 建議每群加掛 `群組總理` 當統一總窗口）
 
 | 群組名稱 | 場景 Key (`chat-contexts.json`) | 要拉入的 Bot |
 | :--- | :--- | :--- |
-| `推特 經營` | `twitter` | `熱門話題 選題`、`文案生成`、`圖生成`、`自動回覆`、`品質總監`（5 隻） |
-| `海外資訊蒐集` | `overseas` | `熱門話題 選題`、`品質總監`（2 隻） |
-| `thread 經營` | `threads` | `海巡幽默BOT`、`文案生成`、`圖生成`、`品質總監`（4 隻） |
-| `小紅書經營` | `xhs` | `熱門話題 選題`、`文案生成`、`圖生成`、`品質總監`（4 隻） |
-| `Youtube 自動經營` | `youtube` | `熱門話題 選題`、`YouTube 腳本`、`圖生成`、`品質總監`（4 隻） |
-| `會計部門` | `accounting` | `會計專員`（1 隻） |
-| `法務部門` | `legal` | `法務專員`（1 隻） |
+| `推特 經營` | `twitter` | `群組總理`（總窗口）、`熱門話題 選題`、`文案生成`、`圖生成`、`自動回覆`、`品質總監`（5 專員 + 1 總理） |
+| `海外資訊蒐集` | `overseas` | `群組總理`（總窗口）、`熱門話題 選題`、`品質總監`（2 專員 + 1 總理） |
+| `thread 經營` | `threads` | `群組總理`（總窗口）、`海巡幽默BOT`、`文案生成`、`圖生成`、`品質總監`（4 專員 + 1 總理） |
+| `小紅書經營` | `xhs` | `群組總理`（總窗口）、`熱門話題 選題`、`文案生成`、`圖生成`、`品質總監`（4 專員 + 1 總理） |
+| `Youtube 自動經營` | `youtube` | `群組總理`（總窗口）、`熱門話題 選題`、`YouTube 腳本`、`圖生成`、`品質總監`（4 專員 + 1 總理） |
+| `會計部門` | `accounting` | `群組總理`（總窗口，**隔離僅可派會計專員**）、`會計專員`（1 專員 + 1 總理） |
+| `法務部門` | `legal` | `群組總理`（總窗口，**隔離僅可派法務專員**）、`法務專員`（1 專員 + 1 總理） |
 
 *(另有 `抖音經營` 等群組可掛基礎雙 Bot：`Claude Bot` + `Codex Bot`。)*
 
@@ -109,12 +111,13 @@
 ```bash
 node -v && npm -v   # 需 Node.js >= 20；若無請跑 brew install node@22
 npm install
+npm run role:check && npm run role:eval
 npm run typecheck && npm run build && npm test
 mkdir -p ~/workspace data/generated data/jobs
 test -f .env || (cp .env.example .env && chmod 600 .env)
 ```
 
-預期：`typecheck`、`build` exit `0`，`npm test` 全部通過（基準 **47/47 pass**）。
+預期：`role:check` 驗證 **10 roles / 0 errors**、`typecheck` / `build` exit `0`，`npm test` 全部通過（基準 **56/56 pass**）。
 
 ### Phase 2：檢查外部 API Key（只問真的缺的）
 
@@ -156,7 +159,7 @@ const env = require("dotenv").parse(fs.readFileSync(".env", "utf8"));
 '
 ```
 
-### Phase 3：`anti` 全自動建立 9 隻 Lark App 並**自行抓取 App ID + App Secret**
+### Phase 3：`anti` 全自動建立 10 隻 Lark App（9 專員＋`群組總理`）並**自行抓取 App ID + App Secret**
 
 > **重要**：這一步由 `anti` **透過自己的瀏覽器代理全自動完成**，不要叫老闆自己開後台複製 Secret。唯一需要老闆配合的是「確認已登入目標企業組織的 `https://open.larksuite.com/app`」（**切勿建在個人測試組織，否則無法拉進企業群**）。
 
@@ -225,6 +228,7 @@ const bots = [
   ["youtube-script", "YouTube 腳本", "YOUTUBE_SCRIPT"],
   ["accountant", "會計專員", "ACCOUNTANT"],
   ["legal-counsel", "法務專員", "LEGAL_COUNSEL"],
+  ["group-pm", "群組總理", "GROUP_PM"],
 ];
 const inferCtx = (name) => {
   const s = (name || "").toLowerCase();

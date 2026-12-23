@@ -1,6 +1,7 @@
 import type { Region } from "../types.js";
 
 export type RoleKey =
+  | "group-pm"
   | "topic-scout"
   | "copywriter"
   | "visual-designer"

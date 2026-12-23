@@ -1,7 +1,7 @@
 # lark-agent-bridge
 
 在本地 **Mac mini** 同時把 **Lark（國際版）**、**飛書（Feishu 國內版）** 與 **釘釘（DingTalk Stream 模式）** 透過長連線接上 **Claude / OpenAI GPT-6 / xAI Grok 4.7 / Seedance 2.6**（純 API 模式，免公網 IP、免 ngrok、免網域），支援：
-- **9 隻職位 AI 團隊 Bot × 7 大業務與行政群組**（`推特 經營`、`海外資訊蒐集`、`thread 經營`、`小紅書經營`、`Youtube 自動經營`、`會計部門`、`法務部門`）
+- **10 隻職位 AI 團隊 Bot × 7 大業務與行政群組**（**每群可掛統一總窗口 `群組總理` `group-pm`（`claude-opus-5-6`）**＋ 9 隻專員，覆蓋 `推特 經營`、`海外資訊蒐集`、`thread 經營`、`小紅書經營`、`Youtube 自動經營`、`會計部門`、`法務部門`）
 - **雙獨立基礎 Bot**（`Claude Bot` + `Codex Bot`）
 
 > **交接給主管或對方的 Antigravity（`anti`）全自動架設？**
@@ -15,7 +15,8 @@
 
 ## 核心亮點
 
-- **單一 `ROLE_REGISTRY` ＋ AI 員工工廠**：全部職位的模型、`reasoningEffort`、`humanize` 旗標、`riskLevel`（`R0–R3`）、`allowedHandoffTargets`、卡片顏色／按鈕／確認語集中在 [`registry.ts`](./src/roles/registry.ts)，搭配 `npm run role:new` / `npm run role:check` / `npm run role:eval`。
+- **每群統一總窗口 PM（`群組總理` `group-pm`，`claude-opus-5-6`）**：老闆在群裡只需叫他一人，[`pm-orchestrator.ts`](./src/roles/pm-orchestrator.ts) 依 `GROUP_ROSTERS` 嚴格白名單（`accounting`/`legal` 單專員絕對隔離）自動拆單 → 執行最少足夠專員 → 單輪 QA 返工 → 忠實彙總交付；阻斷態自動攔停並隱藏未通過配圖與批准按鈕。
+- **單一 `ROLE_REGISTRY` ＋ AI 員工工廠**：全部 10 隻職位的模型、`reasoningEffort`、`humanize` 旗標、`autoWebBrowse`、`riskLevel`（`R0–R3`）、`allowedHandoffTargets`、卡片顏色／按鈕／確認語集中在 [`registry.ts`](./src/roles/registry.ts)，搭配 `npm run role:new` / `npm run role:check` / `npm run role:eval`。
 - **中國大老闆貼身小秘書（預設簡體）＋ 長期記憶**：預設輸出地道簡體中文，語氣俐落懂事但不盲從錯誤前提；支援 `data/employee-memory.json` 跨輪記住公司規矩與老闆偏好（`记住：…` / `你记住什么了` / `忘记+关键词`）。
 - **確定性結構化會計帳本（`data/ledger.json`）**：整數分分幣種精準記帳，冪等去重＋重複報銷亮燈攔截（`⚠️ 先别重复打款` 並自動隱藏批准按鈕），不靠 LLM 心算。
 - **AI 之間真實互 `@` 分工（fail-closed 安全攔停）**：視覺上使用真實 `<at user_id="ou_...">` 標籤，底層走本地 [`handoff-bus.ts`](./src/roles/handoff-bus.ts)（`allowedHandoffTargets` 白名單、`BLOCKED` / 缺 QA 裁決一律安全攔停、禁止非 QA 發返工）。
@@ -28,7 +29,7 @@
 ```bash
 npm install
 npm run role:check && npm run role:eval
-npm run typecheck && npm run build && npm test   # 基準 48/48 pass
+npm run typecheck && npm run build && npm test   # 基準 56/56 pass
 
 mkdir -p ~/workspace data/generated data/jobs
 cp .env.example .env && chmod 600 .env
@@ -48,4 +49,4 @@ npm run doctor
 | [HANDOVER.md](./HANDOVER.md) | 人工交接手冊：Lark / 飛書 / 釘釘三平台建 Bot 細步驟、移機停舊機清單、故障排除 |
 | [docs/ALL_GROUPS_BLUEPRINT.md](./docs/ALL_GROUPS_BLUEPRINT.md) | 全群組 AI 分工藍圖與外部 API 邊界 |
 | [CLAUDE.md](./CLAUDE.md) | 給接手 Claude Code 的精簡操作手冊 |
-| [.env.example](./.env.example) | 完整環境變數範本（含 9 隻職位 Bot 與 Grok / Seedance，不含任何機密） |
+| [.env.example](./.env.example) | 完整環境變數範本（含 10 隻職位 Bot 與 Grok / Seedance，不含任何機密） |
