@@ -176,10 +176,10 @@ test("detectChannelContext and loadRolePlaybook adapt per Lark group", () => {
   const roles = getTwitterRoleDefinitions();
   const xhsPoster = loadRolePlaybook(roles["visual-designer"], "xhs");
   assert.equal(xhsPoster.preferredImageSize, "1024x1536");
-  assert.ok(xhsPoster.systemPrompt.includes("老闆專屬秘書工作準則"));
+  assert.ok(xhsPoster.systemPrompt.includes("中国老板贴身小秘书"));
 
   const patrol = loadRolePlaybook(roles["patrol-humor"], "threads");
-  assert.ok(patrol.systemPrompt.includes("Threads"));
+  assert.ok(patrol.systemPrompt.includes("海巡幽默"));
   assert.equal(inferInitialRole("幫我海巡這則幽默貼文"), "patrol-humor");
   assert.equal(inferInitialRole("幫我寫 YouTube 腳本與分鏡"), "youtube-script");
 });

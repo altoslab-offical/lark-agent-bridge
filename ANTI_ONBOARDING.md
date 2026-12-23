@@ -38,29 +38,31 @@
    - **解決 Lark/Feishu 平台封鎖 Bot-to-Bot 事件的坑**：Lark 預設不推播機器人發出的 `im.message.receive_v1`（防死循環）。本專案用 [`src/roles/handoff-bus.ts`](./src/roles/handoff-bus.ts) 雙軌解決：
      - **視覺上**：Bot A 在群組發出真實 `<at user_id="ou_...">` 標籤點名 Bot B。
      - **底層上**：同進程 Handoff Bus 直接把結構化產出、來源 URL、實體圖片路徑交給 Bot B 佇列（內建防死循環 `maxHops=9`、`maxQaRetries=2`）。
-2. **「只給老闆看結果」的噪音過濾**：
-   - 一條龍協作時，中間幾棒（`選題 → 文案 → 圖生成`）只發 **1～2 行精簡交接通知**（無 raw `**`、保留實體配圖與藍字 `@`）。
-   - 完整草稿與審查過程自動存到 `data/jobs/<jobId>.md`；老闆平常只看到 `品質總監` 的最終拍板卡片，想查細節直接說 **「看完整版」**。
-3. **零 `/` 指令・純中國老闆自然語言體驗**：
-   - [`src/roles/boss-intents.ts`](./src/roles/boss-intents.ts) 與 [`src/roles/squad-coordinator.ts`](./src/roles/squad-coordinator.ts) 聽懂簡繁體自然口吻：
-     - 「**帮我搞一篇今天小红书爆款短笔记**」「**整一套今天 X 上最值得大陆老板发的 AI 热门短评**」→ 自動一條龍
-     - 「**拍**」「**发 A**」「**写信**」「**出图**」「**改短**」「**换简体**」→ **免重 `@`**，10 分鐘內自動喚醒上一隻 Bot 執行真正下一步（`拍` 會真產出 Seedance 2.6 開拍包；`写信` 會真起草談判修改函）
-     - 「**明早 9 点帮我发这篇**」「**有啥排期**」「**取消排期**」→ 自然語言排程提醒（`data/schedules.json`）
-     - 「**算了 / 停**」→ 立即中止；「**看完整版**」→ 展開歸檔過程
-4. **Lark / Feishu Interactive Card Schema 2.0 一鍵按鈕**：
-   - [`src/roles/card-renderer.ts`](./src/roles/card-renderer.ts) 輸出 `schema: "2.0"` 卡片，底部自帶可點擊按鈕（`定稿` / `改短一點` / `出配圖` / `定稿開拍包` / `起草修改信` / `確認已核` / `看完整版`），`RegionBridge` 透過 `card.action.trigger` 即時非同步執行。
-   - **禁止 Markdown `|` 表格與 `###` 標題**（在舊版或窄螢幕卡片容易跑版）。
-5. **硬性去 AI 味（Anti-AI-Slop Skill + 自動洗稿）**：
+2. **「中國大老闆・貼身靠譜小秘書」預設簡體語境**：
+   - [`src/roles/card-renderer.ts`](./src/roles/card-renderer.ts) 與全部角色手冊預設輸出**簡體中文**（只有老闆明確寫繁體才切換繁體）。
+   - 語氣像跟了老闆很多年的貼身大秘：輕快應聲（`好的老板`/`收到老板`）、替老闆省腦子、絕不頂嘴或肉麻拍馬屁、不亂編未查證數據、避免台灣腔用語。
+3. **長期員工記憶（`data/employee-memory.json`）**：
+   - [`src/roles/employee-memory.ts`](./src/roles/employee-memory.ts) 在老闆說「记住：…」「以后…」時自動透過 `claude-haiku-5-5` 蒸餾規則、偏好與糾正並持久化。
+   - **安全邊界**：預設僅限當前群組 `scope: "chat"`（避免跨群污染/刪除）；過濾密鑰與卡號；損壞 JSON 拒寫保護歷史；老闆可用自然語言「你记住什么了」「忘记+关键词」「清空本群记忆」管理。
+4. **確定性結構化會計帳本（`data/ledger.json`）**：
+   - [`src/roles/ledger-store.ts`](./src/roles/ledger-store.ts) 以整數分（`amountCents`）分幣種精準記帳，**不依賴 LLM 心算**。
+   - 僅在 `accountant` 角色執行時寫入（避免行銷群提到「报销」誤入帳），按 `chatId` 隔離，支援 `(chatId, sourceMessageId, lineIndex)` 冪等去重與重複帳單亮燈攔截（`⚠️` 且自動隱藏盲目「确认已核」按鈕）。
+   - 自然語言查詢：「本月账本」「撤销上一笔」（改標記 `reversed` 沖銷，不硬刪）。
+5. **Lark / Feishu Interactive Card Schema 2.0 進階視覺＋原地 PATCH**：
+   - [`src/roles/card-renderer.ts`](./src/roles/card-renderer.ts) 頂部自動渲染紅/黃/綠/藍裁決色條、細灰頁尾（來源＋「已参考公司 N 条相关规则」）、合規 `element_id: btn_${idx}`（符合官方 `^[a-zA-Z][a-zA-Z0-9_]{0,19}$` 規範）。
+   - 長任務先發 1 張進度卡，完成後由**原發送 Bot 身分**透過 `im.v1.message.patch` 原地替換為最終成品卡，零刷屏。
+   - 退件/跳過/疑似重複狀態自動隱藏 `定稿`／`确认已核` 按鈕；點「看完整版」優先保留最終交付段落。
+6. **硬性去 AI 味（Anti-AI-Slop Skill + 審前洗稿）**：
    - 規範檔：[`roles/shared/anti-ai-voice.md`](./roles/shared/anti-ai-voice.md)（自動注入全部 9 隻 Bot）。
-   - 檢測器：[`src/roles/anti-ai-lint.ts`](./src/roles/anti-ai-lint.ts)（偵測「不是…而是…」「可以交給 AI，責任還是…」「當…最後誰來…」「在這個…時代」「賦能/閉環/抓手/底層邏輯」等 12 類中英文 AI 句式）。
-   - 命中 `score >= 2` 時，[`src/roles/role-runner.ts`](./src/roles/role-runner.ts) 自動用 `claude-sonnet-5-6` 做 1 次洗稿再進群，確保 **`slop = 0`**。
-6. **真正讀懂群組上下文 + 時間戳**：
+   - 檢測器：[`src/roles/anti-ai-lint.ts`](./src/roles/anti-ai-lint.ts)（硬禁詞命中即觸發 `claude-sonnet-5-6` 洗稿，涵蓋無逗號「不是…而是…」「说白了」「赋能」「笑死我了」等）。
+   - 會計、法務、視覺與 QA 終審排除自動改寫，確保已核對數字、法條與 `PASS` 裁決絕不被洗稿篡改。
+7. **安全隔離與並發防護**：
+   - 未授權發言者在寫入記憶/帳本前即攔截；圖片路徑經 `realpathSync` 限定 `dataDir`（杜絕文字解析任意檔路徑）；`jobId` 改用 `crypto.randomUUID()`；`AbortController` 改為 `jobId` 級隔離。
+   - `buildSanitizedAgentEnv()` 隔絕平台 Secret 與跨家 API Key；`ClaudeRunner` 設 `settingSources: []`。
+8. **真正讀懂群組上下文 + 時間戳**：
    - 全部 9 隻 Bot 開通 **`im:chat:readonly`** + **`im:message.group_msg`**。
-   - `getRecentChatHistory()` 使用遞迴文字抽取器解析 **Lark 巢狀互動卡片 JSON (`{ tag: "text", text }`)**，並附上 **`HH:mm`（Asia/Taipei）時間戳**，讓「上面 12:51～12:55 討論的那段」精準對上。
-   - 本機另有 `data/chat-memory.json` 共享記憶與 `data/chat-contexts.json` 群組場景鎖定作為雙保險。
-7. **安全隔離**：
-   - `buildSanitizedAgentEnv()` 隔絕平台 Secret 與跨家 API Key。
-   - `ClaudeRunner` 設 `settingSources: []`，絕不讀取本機個人 `~/.claude/CLAUDE.md` 或私有知識庫。
+   - `getRecentChatHistory()` 使用遞迴文字抽取器解析 **Lark 巢狀互動卡片 JSON (`{ tag: "text", text }`)**，並附上 **`HH:mm`（Asia/Taipei）時間戳**。
+   - 自然語言零 `/` 指令：「**拍**」「**发 A**」「**写信**」「**出图**」「**改短**」「**换简体**」「**明早 9 点提醒我发这篇**」「**有啥排期**」「**取消排期**」「**看完整版**」「**本月账本**」「**撤销上一笔**」「**你记住什么了**」。
 
 ---
 
@@ -106,7 +108,7 @@ mkdir -p ~/workspace data/generated data/jobs
 test -f .env || (cp .env.example .env && chmod 600 .env)
 ```
 
-預期：`typecheck`、`build` exit `0`，`npm test` 全部通過（基準 **40/40 pass**）。
+預期：`typecheck`、`build` exit `0`，`npm test` 全部通過（基準 **47/47 pass**）。
 
 ### Phase 2：檢查外部 API Key（只問真的缺的）
 

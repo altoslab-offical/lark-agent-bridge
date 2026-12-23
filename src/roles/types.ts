@@ -58,7 +58,12 @@ export interface RoleExecutionInput {
   channelContext?: ChannelContext;
   chatName?: string;
   chatHistory?: string;
+  memoryContext?: string;
+  memoryAppliedCount?: number;
+  ledgerSnapshot?: string;
   transcriptContext?: string;
+  attachmentPaths?: string[];
+  generatedImagePaths?: string[];
   isFinalQaRound?: boolean;
   signal?: AbortSignal;
 }

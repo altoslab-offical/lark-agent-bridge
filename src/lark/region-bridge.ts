@@ -412,6 +412,21 @@ export class RegionBridge implements RegionBridgeLike {
     );
   }
 
+  async patchCard(
+    messageId: string,
+    cardJson: Record<string, unknown>,
+  ): Promise<boolean> {
+    try {
+      const res = await this.client.im.v1.message.patch({
+        path: { message_id: messageId },
+        data: { content: JSON.stringify(cardJson) },
+      });
+      return !res.code || res.code === 0;
+    } catch {
+      return false;
+    }
+  }
+
   async sendImage(
     chatId: string,
     filePath: string,

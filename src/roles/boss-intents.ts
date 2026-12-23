@@ -3,6 +3,11 @@ export type BossIntent =
   | { kind: "show_detail" }
   | { kind: "list_schedules" }
   | { kind: "cancel_schedule" }
+  | { kind: "list_memory" }
+  | { kind: "forget_memory"; keyword: string }
+  | { kind: "clear_chat_memory" }
+  | { kind: "view_ledger" }
+  | { kind: "undo_ledger" }
   | { kind: "approve_latest" }
   | { kind: "schedule_request"; rawText: string }
   | { kind: "task"; text: string; autoPipeline: boolean };
@@ -21,6 +26,27 @@ export function detectBossIntent(rawText: string): BossIntent {
 
   if (/^(看完整版|看明細|看明细|看細節|看细节|展開明細|展开明细|展開看看|展开看看|詳細報告|详细报告|審查明細|审查明细|看完整|完整過程|完整过程|看過程|看过程|看看全文|把詳情發來|把详情发来)$/.test(normalized)) {
     return { kind: "show_detail" };
+  }
+
+  if (/^(你記得哪些規則|你记得哪些规则|你記住什麼了|你记住什么了|你记住啥了|你記住啥了|有哪些規則|有哪些规则|記憶清單|记忆清单|查看記憶|查看记忆|看規則|看规则|規則清單|规则清单)$/.test(normalized)) {
+    return { kind: "list_memory" };
+  }
+
+  if (/^(清空這個群記憶|清空这个群记忆|清空本群記憶|清空本群记忆|清空記憶|清空记忆|忘記所有規則|忘记所有规则)$/.test(normalized)) {
+    return { kind: "clear_chat_memory" };
+  }
+
+  const forgetMatch = normalized.match(/^(?:忘記|忘记|刪掉規則|删掉规则|取消規則|取消规则)\s*[:：]?\s*(.+)$/);
+  if (forgetMatch && forgetMatch[1].trim().length >= 2 && forgetMatch[1].trim().length <= 40) {
+    return { kind: "forget_memory", keyword: forgetMatch[1].trim() };
+  }
+
+  if (/^(撤銷上一筆|撤销上一笔|刪掉上一筆|删掉上一笔|撤回上一筆|撤回上一笔|上一筆記錯了|上一笔记错了)$/.test(normalized)) {
+    return { kind: "undo_ledger" };
+  }
+
+  if (/^(本月帳本|本月账本|查帳|查账|看帳本|看账本|帳本彙總|账本汇总|本月支出|本月收支|對帳|对账|看看這個月帳|看看这个月账)$/.test(normalized)) {
+    return { kind: "view_ledger" };
   }
 
   if (/^(有哪些排程|查排程|看排程|排程清單|排程清单|有啥排期|排期表|看排期|查排期|什麼時候發|什么时候发|今天要發什麼|今天发啥|待發清單|待发清单)$/.test(normalized)) {
@@ -103,15 +129,19 @@ function extractHeadline(text: string): string {
 }
 
 /**
- * Parse a natural-language Chinese time expression into an ISO timestamp (UTC+8 default).
+ * Parse a natural-language Chinese time expression into a future ISO timestamp (UTC+8 default).
+ * Respects custom Anthropic `baseUrl` and rejects past/tz-naive timestamps.
  */
 export async function parseNaturalScheduleWithAi(params: {
   anthropicApiKey: string;
+  baseUrl?: string;
   text: string;
   nowIso?: string;
 }): Promise<{ publishAtIso: string; title: string; body: string } | null> {
-  const nowIso = params.nowIso ?? new Date().toISOString();
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
+  const nowMs = params.nowIso ? Date.parse(params.nowIso) : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const baseUrl = (params.baseUrl || "https://api.anthropic.com").replace(/\/+$/, "");
+  const res = await fetch(`${baseUrl}/v1/messages`, {
     method: "POST",
     headers: {
       "x-api-key": params.anthropicApiKey,
@@ -122,10 +152,10 @@ export async function parseNaturalScheduleWithAi(params: {
       model: "claude-haiku-5-5",
       max_tokens: 300,
       system: [
-        "你是時間解析助手，將老闆的自然語言中文排程要求轉成純 JSON（不要任何多餘說明文字）。",
-        `目前 UTC 時間：${nowIso}（預設時區 Asia/Taipei +08:00）。`,
-        '輸出格式：{"publishAtIso":"2026-12-24T09:00:00+08:00","title":"簡短標題","body":"要發布的內容或備註"}',
-        '若時間真的無法判斷，輸出 {"publishAtIso":null}。',
+        "你是时间解析助手，将老板的自然语言中文排期要求转成纯 JSON（不要任何多余说明文字）。",
+        `当前 UTC 时间：${nowIso}（默认时区 Asia/Shanghai +08:00）。`,
+        '输出格式：{"publishAtIso":"2026-12-24T09:00:00+08:00","title":"简短标题","body":"要发布的内容或备注"}',
+        "必须包含明确时区偏移（如 +08:00 或 Z），且必须是未来时间；无法判断则输出 {\"publishAtIso\":null}。",
       ].join("\n"),
       messages: [{ role: "user", content: params.text }],
     }),
@@ -143,12 +173,13 @@ export async function parseNaturalScheduleWithAi(params: {
       title?: string;
       body?: string;
     };
-    if (!parsed.publishAtIso || !Number.isFinite(Date.parse(parsed.publishAtIso))) {
-      return null;
-    }
+    if (!parsed.publishAtIso) return null;
+    if (!/(Z|[+-]\d{2}:\d{2})$/.test(parsed.publishAtIso.trim())) return null;
+    const targetMs = Date.parse(parsed.publishAtIso);
+    if (!Number.isFinite(targetMs) || targetMs <= nowMs) return null;
     return {
-      publishAtIso: new Date(Date.parse(parsed.publishAtIso)).toISOString(),
-      title: parsed.title?.trim() || "老闆交辦排程貼文",
+      publishAtIso: new Date(targetMs).toISOString(),
+      title: parsed.title?.trim() || "老板交办排期贴文",
       body: parsed.body?.trim() || params.text,
     };
   } catch {
