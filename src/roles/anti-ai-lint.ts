@@ -60,3 +60,28 @@ export function detectAiSlop(text: string): AiSlopReport {
     needsHumanize: hasHardBan || score >= 2,
   };
 }
+
+const BUCK_PASSING_PATTERNS: Array<{ name: string; regex: RegExp }> = [
+  { name: "推回老板自己查", regex: /(请老板自己|麻烦老板自己|您可以自己去|你可以自己去|建议您自己去|建议你自己去|麻烦您去搜|请您自行去|请你自行去|老板可以打开官网|您可以打开官网|麻烦您帮我搜|请您帮我查|请你帮我查)/g },
+  { name: "谎称无法联网/开网页", regex: /(我无法联网|我不能联网|我没有联网|我无法打开网页|我打不开网页|我不能访问链接|我无法访问网页|无法直接访问该链接|不支持访问网页)/g },
+  { name: "把整理工作反推老板", regex: /(您先去整理|请您先整理好|麻烦您复制粘贴给我看|您把网页内容贴给我)/g },
+];
+
+/**
+ * Detects lazy buck-passing phrases where an AI employee tries to push work
+ * (searching, opening public URLs, verifying facts) back onto the boss.
+ */
+export function detectBossBuckPassing(text: string): {
+  violates: boolean;
+  matches: Array<{ pattern: string; excerpt: string }>;
+} {
+  const matches: Array<{ pattern: string; excerpt: string }> = [];
+  for (const rule of BUCK_PASSING_PATTERNS) {
+    const found = text.match(rule.regex);
+    if (!found) continue;
+    for (const excerpt of found.slice(0, 2)) {
+      matches.push({ pattern: rule.name, excerpt });
+    }
+  }
+  return { violates: matches.length > 0, matches };
+}

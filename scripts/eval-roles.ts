@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { detectAiSlop } from "../src/roles/anti-ai-lint.js";
+import { detectAiSlop, detectBossBuckPassing } from "../src/roles/anti-ai-lint.js";
 import { ROLE_REGISTRY } from "../src/roles/registry.js";
 
 interface EvalCase {
@@ -79,9 +79,15 @@ if (fs.existsSync(jobsDir)) {
   for (const { f } of recent) {
     const text = fs.readFileSync(path.join(jobsDir, f), "utf8");
     const r = detectAiSlop(text);
+    const b = detectBossBuckPassing(text);
     if (r.needsHumanize) {
       console.warn(
         `[WARN] recent job ${f} slop=${r.score} hits=${r.matches.map((m) => m.excerpt).join(",")}`,
+      );
+    }
+    if (b.violates) {
+      console.warn(
+        `[WARN] recent job ${f} buck-passing hits=${b.matches.map((m) => m.excerpt).join(",")}`,
       );
     }
   }

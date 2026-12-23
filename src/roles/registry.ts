@@ -50,6 +50,8 @@ export interface RoleRegistryEntry {
   supportsImageGen?: boolean;
   /** Explicit flag controlling Anti-AI-Slop rewrite (never rewrite finance/legal/QA/visual outputs). */
   humanize: boolean;
+  /** When true (default), auto-crawls URLs in prompt and runs live web search when needed. */
+  autoWebBrowse?: boolean;
   riskLevel: RiskLevel;
   cardColor: LarkHeaderColor;
   isQa?: boolean;
@@ -295,6 +297,10 @@ export function getRoleMeta(roleKey: RoleKey): RoleRegistryEntry {
 
 export function isRoleHumanizeEnabled(roleKey: RoleKey): boolean {
   return ROLE_REGISTRY[roleKey]?.humanize ?? false;
+}
+
+export function isRoleAutoWebBrowseEnabled(roleKey: RoleKey): boolean {
+  return ROLE_REGISTRY[roleKey]?.autoWebBrowse ?? true;
 }
 
 export function getRoleCardColor(roleKey: RoleKey): LarkHeaderColor {

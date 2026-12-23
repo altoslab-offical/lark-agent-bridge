@@ -353,6 +353,13 @@ export class TwitterSquadCoordinator {
             job.originMessageId,
           );
         }
+        if (result.generatedVideoPath) {
+          await bridge.sendFile(
+            job.chatId,
+            result.generatedVideoPath,
+            job.originMessageId,
+          );
+        }
       },
       notifySystem: async (text, job) => {
         const bridge = this.getFallbackBridge();

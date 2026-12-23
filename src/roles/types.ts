@@ -75,6 +75,7 @@ export interface RoleExecutionResult {
   sources: string[];
   generatedImagePath?: string;
   generatedImageAlt?: string;
+  generatedVideoPath?: string;
   dataSourceLabel?: string;
   escalated?: boolean;
   durationMs: number;

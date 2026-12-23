@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import * as lark from "@larksuiteoapi/node-sdk";
 import type { ApprovalManager } from "../approvals.js";
 import type { MessageDeduplicator } from "../dedup.js";
@@ -455,6 +456,41 @@ export class RegionBridge implements RegionBridgeLike {
       data: {
         receive_id: chatId,
         msg_type: "image",
+        content,
+      },
+    });
+    return res.data?.message_id;
+  }
+
+  async sendFile(
+    chatId: string,
+    filePath: string,
+    replyToMessageId?: string,
+  ): Promise<string | undefined> {
+    const ext = path.extname(filePath).toLowerCase();
+    const fileType = ext === ".mp4" ? "mp4" : ext === ".pdf" ? "pdf" : "stream";
+    const upload = await this.client.im.v1.file.create({
+      data: {
+        file_type: fileType,
+        file_name: path.basename(filePath),
+        file: fs.createReadStream(filePath),
+      },
+    });
+    const fileKey = upload?.file_key;
+    if (!fileKey) return undefined;
+    const content = JSON.stringify({ file_key: fileKey });
+    if (replyToMessageId) {
+      const res = await this.client.im.v1.message.reply({
+        path: { message_id: replyToMessageId },
+        data: { msg_type: "file", content },
+      });
+      return res.data?.message_id;
+    }
+    const res = await this.client.im.v1.message.create({
+      params: { receive_id_type: "chat_id" },
+      data: {
+        receive_id: chatId,
+        msg_type: "file",
         content,
       },
     });
