@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { detectBossBuckPassing } from "../src/roles/anti-ai-lint.js";
+import { detectAiSlop, detectBossBuckPassing } from "../src/roles/anti-ai-lint.js";
 import { isRoleAutoWebBrowseEnabled, ROLE_KEYS } from "../src/roles/registry.js";
 import {
   extractUrlsFromText,
   needsAutonomousWebSearch,
   validatePublicUrl,
 } from "../src/roles/tools/web-browse.js";
+import { normalizeCleanUrl } from "../src/roles/tools/x-trends.js";
 
 describe("Autonomous Web Browse & SSRF Security", () => {
   it("blocks localhost, private IPv4/IPv6, metadata IPs, and non-http protocols", async () => {
@@ -60,5 +61,15 @@ describe("Zero Buck-Passing Guard", () => {
     const honestBlocked =
       "老板，我尝试打开了该页面，但遇到登录墙拦截没法直接读原文；麻烦您截图或转发正文，我立刻接着办。";
     assert.equal(detectBossBuckPassing(honestBlocked).violates, false);
+
+    // Tracking params stripped & QA quoted anti-examples ignored
+    assert.equal(
+      normalizeCleanUrl("https://www.court.gov.cn/fabu/xiangqing/419382.html?utm_source=openai"),
+      "https://www.court.gov.cn/fabu/xiangqing/419382.html",
+    );
+    assert.equal(
+      detectAiSlop("文案问题：“这不是效率问题，而是底层逻辑”太虚了。", { ignoreQuoted: true }).score,
+      0,
+    );
   });
 });

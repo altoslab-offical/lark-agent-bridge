@@ -27,13 +27,19 @@ const SLOP_RULES: Array<{ name: string; regex: RegExp; weight: number; hardBan?:
   { name: "EN triple slogan", regex: /\b(here['’]s the thing:|stop and think about)\b/gi, weight: 1 },
 ];
 
-export function detectAiSlop(text: string): AiSlopReport {
+export function detectAiSlop(
+  text: string,
+  options?: { ignoreQuoted?: boolean },
+): AiSlopReport {
+  const scanned = options?.ignoreQuoted
+    ? text.replace(/[「“"][^」”"\n]{1,60}[」”"]/g, " ")
+    : text;
   const matches: AiSlopMatch[] = [];
   let score = 0;
   let hasHardBan = false;
 
   for (const rule of SLOP_RULES) {
-    const found = text.match(rule.regex);
+    const found = scanned.match(rule.regex);
     if (!found) continue;
     for (const excerpt of found.slice(0, 2)) {
       matches.push({ pattern: rule.name, excerpt: excerpt.slice(0, 40), hardBan: rule.hardBan });
@@ -43,7 +49,7 @@ export function detectAiSlop(text: string): AiSlopReport {
   }
 
   // Extra penalty for overly symmetrical short-sentence poster endings
-  const lines = text
+  const lines = scanned
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);

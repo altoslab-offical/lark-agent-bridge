@@ -353,7 +353,7 @@ for (const { f } of files) {
 
 1. **Bot-to-Bot 事件不觸發**：Lark 預設抑制機器人互發的 `im.message.receive_v1` → 本專案已透過 `HandoffOrchestrator` 內部匯流排＋視覺 `<at>` 標籤解決。
 2. **群組歷史卡片格式**：Lark `im.v1.message.list` 回傳的互動卡片內容是巢狀 `{ tag: "text", text }` 陣列（非 `content`）→ 已在 `src/lark/region-bridge.ts` 用 `extractNestedCardText()` 遞迴解析並附 `HH:mm` 時間戳。
-3. **Seedance 區域別弄反**：`ark.cn-beijing.volces.com`（中國區 `doubao-seedance-2-6-261215`）與 `ark.ap-southeast.bytepluses.com`（國際區 `dreamina-seedance-2-6-261215`）的 Key 不互通，回 401 就是填反。
+3. **Seedance 區域別弄反**：`ark.cn-beijing.volces.com`（中國區 `doubao-seedance-2-6-261215`）與 `ark.ap-southeast.bytepluses.com`（國際區 `dreamina-seedance-2-6-261215`）的 Key 不互通，回 401 就是填反。**回 `404 ModelNotOpen` 代表 Key 有效但尚未在 BytePlus ModelArk 控制台點「Activate/開通」該模型**（開通前系統會誠實降級只出完整分鏡與 Prompt，絕不虛假宣稱已產片）。
 4. **群名讀不到 (`99991672`)**：缺少 `im:chat:readonly`；補開後要重發 `v1.0.1` 才生效。
 5. **非 `@` 訊息讀不到**：缺少 `im:message.group_msg`；補開並重發版本才生效。
 6. **換機器必先停舊機**：`./scripts/launchd.sh uninstall`，否則兩台機器同時掛同組 App ID 會互搶事件。

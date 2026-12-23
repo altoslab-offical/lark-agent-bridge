@@ -1,5 +1,6 @@
 import dns from "node:dns/promises";
 import net from "node:net";
+import { normalizeCleanUrl } from "./x-trends.js";
 
 const MAX_URLS_PER_TURN = 3;
 const MAX_FETCH_BYTES = 2 * 1024 * 1024;
@@ -365,13 +366,13 @@ export async function runLiveWebSearch(params: {
       for (const c of item.content ?? []) {
         if (c.type === "output_text" && c.text) texts.push(c.text);
         for (const ann of c.annotations ?? []) {
-          if (ann.url && /^https?:\/\//.test(ann.url)) urls.add(ann.url);
+          if (ann.url && /^https?:\/\//.test(ann.url)) urls.add(normalizeCleanUrl(ann.url));
         }
       }
     }
     const text = texts.join("\n").trim();
     if (!text) return null;
-    for (const u of extractUrlsFromText(text)) urls.add(u);
+    for (const u of extractUrlsFromText(text)) urls.add(normalizeCleanUrl(u));
     return {
       text: text.slice(0, 3500),
       sources: Array.from(urls).slice(0, 10),

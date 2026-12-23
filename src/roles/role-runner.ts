@@ -28,7 +28,7 @@ const ALLOWED_PDF_EXT_RE = /\.pdf$/i;
 const ALLOWED_TEXT_EXT_RE = /\.(txt|md|csv|json|tsv|log|yaml|yml)$/i;
 
 const VIDEO_RENDER_CUE_RE =
-  /(生成视频|生成影片|出视频|出影片|真出片|直接生成\s*mp4|渲染视频|渲染影片|用\s*seedance\s*生成|make\s+a?\s*video|render\s+video)/i;
+  /(?:生成|做|出|渲染).{0,28}(?:视频|影片|mp4|短片)|真出片|用\s*seedance\s*生成|(?:make|render|generate)\s+(?:a\s+)?video/i;
 
 /**
  * Strictly validates that an attachment/image path lives inside `dataDir`
@@ -397,6 +397,11 @@ export class RoleRunner {
     let truncated = false;
     let modelUsed = role.model;
     let sources: string[] = [...webSources];
+    const toolTrace: string[] = [];
+    if (webDataLabel) toolTrace.push(`web:${webDataLabel}`);
+    if (safeImages.length > 0) toolTrace.push(`images:${safeImages.length}`);
+    if (safePdfs.length > 0) toolTrace.push(`pdf_native:${safePdfs.length}`);
+    if (textAttachmentsBlock) toolTrace.push("text_attach:ok");
     let generatedImagePath: string | undefined;
     let generatedImageAlt: string | undefined;
     let generatedVideoPath: string | undefined;
@@ -477,6 +482,8 @@ export class RoleRunner {
       });
       generatedImagePath = img.filePath;
       generatedImageAlt = spec.altText;
+      const imgBytes = fs.existsSync(img.filePath) ? fs.statSync(img.filePath).size : 0;
+      toolTrace.push(`image_gen:${img.modelUsed}:${imgBytes}B`);
       modelUsed = `${role.model} + ${img.modelUsed}`;
       rawText = rawText.replace(/```json[\s\S]*?```/i, "").trim();
     } else if (role.provider === "anthropic") {
@@ -499,35 +506,55 @@ export class RoleRunner {
 
       // Live Seedance 2.6 video rendering when explicitly requested on YouTube role
       const arkApiKey = process.env.ARK_API_KEY?.trim();
-      if (
-        role.key === "youtube-script" &&
-        arkApiKey &&
-        VIDEO_RENDER_CUE_RE.test(`${input.bossBrief} ${input.prompt}`)
-      ) {
-        const promptMatch = rawText.match(
-          /```(?:text|prompt)?\s*([\s\S]{20,600}?)```/i,
-        );
-        const videoPrompt =
-          promptMatch?.[1]?.trim() ||
-          `${input.prompt.slice(0, 260)}, cinematic clean editorial motion, soft studio lighting, smooth camera push-in`;
-        try {
-          const vid = await generateSeedanceVideo({
-            apiKey: arkApiKey,
-            baseUrl: process.env.ARK_BASE_URL?.trim(),
-            model: process.env.SEEDANCE_MODEL?.trim(),
-            prompt: videoPrompt,
-            ratio: /竖屏|竖版|9:16|shorts/i.test(input.prompt) ? "9:16" : "16:9",
-            duration: 5,
-            resolution: "720p",
-            outputDir: path.join(this.config.dataDir, "generated"),
-            signal: input.signal,
-          });
-          generatedVideoPath = vid.filePath;
-          modelUsed = `${role.model} + ${vid.modelUsed}`;
-          rawText = `🟢 视频已通过 Seedance 2.6 生成并直接上传群里！\n\n${rawText}`;
-        } catch (err) {
-          const safeMsg = err instanceof Error ? err.message.slice(0, 120) : "视频任务失败";
-          rawText = `⚠️ 视频渲染暂未成功（${safeMsg}），以下分镜脚本与 Prompt 已备好：\n\n${rawText}`;
+      const wantsVideo = VIDEO_RENDER_CUE_RE.test(`${input.bossBrief} ${input.prompt}`);
+      if (role.key === "youtube-script" && wantsVideo) {
+        // Strip any premature self-claim that mp4 is already rendered before API proof!
+        rawText = rawText.replace(/成片\s*mp4\s*由系统渲染好后直接传到群里[。！!]?/gi, "").trim();
+        if (!arkApiKey) {
+          toolTrace.push("seedance_mp4:missing_key");
+          rawText = `⚠️ 未配置视频生成密钥，以下先提供完整分镜与英文出片 Prompt（暂未生成 mp4）：\n\n${rawText}`;
+        } else {
+          const promptBlockMatch = rawText.match(
+            /```(?:text|prompt)?\s*([\s\S]{20,700}?)```/i,
+          );
+          const labeledPromptMatch = rawText.match(
+            /\*\*出片指令\*\*\s*\n+([A-Za-z0-9 ,.'":;\-()/\n]{25,700})/,
+          );
+          const videoPrompt =
+            promptBlockMatch?.[1]?.trim() ||
+            labeledPromptMatch?.[1]?.trim() ||
+            `${input.prompt.slice(0, 260)}, cinematic clean editorial motion, soft studio lighting, smooth camera push-in`;
+          try {
+            const vid = await generateSeedanceVideo({
+              apiKey: arkApiKey,
+              baseUrl: process.env.ARK_BASE_URL?.trim(),
+              model: process.env.SEEDANCE_MODEL?.trim(),
+              prompt: videoPrompt,
+              ratio: /竖屏|竖版|9:16|shorts/i.test(input.prompt) ? "9:16" : "16:9",
+              duration: 5,
+              resolution: "720p",
+              outputDir: path.join(this.config.dataDir, "generated"),
+              signal: input.signal,
+            });
+            const vidBytes = fs.existsSync(vid.filePath) ? fs.statSync(vid.filePath).size : 0;
+            if (vidBytes > 0) {
+              generatedVideoPath = vid.filePath;
+              modelUsed = `${role.model} + ${vid.modelUsed}`;
+              toolTrace.push(`seedance_mp4:ok:${vidBytes}B`);
+              rawText = `🟢 视频已通过 Seedance 2.6 渲染完成（${(vidBytes / 1024 / 1024).toFixed(2)} MB），正在上传群里！\n\n${rawText}`;
+            } else {
+              toolTrace.push("seedance_mp4:empty");
+              rawText = `⚠️ 视频任务未产出有效 mp4 文件，以下保留分镜与 Prompt：\n\n${rawText}`;
+            }
+          } catch (err) {
+            const rawMsg = err instanceof Error ? err.message : "视频任务失败";
+            const isNotOpen = /ModelNotOpen/i.test(rawMsg);
+            const friendlyMsg = isNotOpen
+              ? "BytePlus 账户尚未在控制台开通 Seedance 视频模型（开通后直接重发「出视频」即可出 mp4）"
+              : rawMsg.replace(/account\s+\d+/gi, "账户").replace(/\{[\s\S]*\}/g, "").trim().slice(0, 100) || "视频接口暂未成功";
+            toolTrace.push(`seedance_mp4:fail:${isNotOpen ? "ModelNotOpen" : "error"}`);
+            rawText = `⚠️ ${friendlyMsg}，以下分镜脚本与英文出片 Prompt 已先为您备好：\n\n${rawText}`;
+          }
         }
       }
 
@@ -597,6 +624,7 @@ export class RoleRunner {
       cleanText: humanizedClean,
       directive: parsed.directive,
       sources,
+      toolTrace,
       generatedImagePath,
       generatedImageAlt,
       generatedVideoPath,

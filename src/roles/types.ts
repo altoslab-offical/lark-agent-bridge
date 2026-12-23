@@ -73,6 +73,7 @@ export interface RoleExecutionResult {
   modelUsed: string;
   text: string;
   sources: string[];
+  toolTrace?: string[];
   generatedImagePath?: string;
   generatedImageAlt?: string;
   generatedVideoPath?: string;

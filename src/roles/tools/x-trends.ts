@@ -12,18 +12,33 @@ export interface TrendSearchResult {
 /**
  * Extract unique HTTP/HTTPS URLs from model text and Responses API annotations.
  */
+export function normalizeCleanUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    for (const key of Array.from(u.searchParams.keys())) {
+      if (/^(utm_|fbclid|gclid|ref_src|s$|t$)/i.test(key)) {
+        u.searchParams.delete(key);
+      }
+    }
+    const cleaned = u.toString().replace(/\/$/, "");
+    return cleaned.length > 10 ? cleaned : raw;
+  } catch {
+    return raw;
+  }
+}
+
 export function extractUniqueUrls(
   text: string,
   extraUrls: string[] = [],
 ): string[] {
   const found = new Set<string>();
   for (const u of extraUrls) {
-    if (/^https?:\/\//.test(u)) found.add(u);
+    if (/^https?:\/\//.test(u)) found.add(normalizeCleanUrl(u));
   }
   const matches = text.match(/https?:\/\/[^\s)>"'\]]+/g) ?? [];
   for (const m of matches) {
     const cleaned = m.replace(/[.,;]+$/, "");
-    if (cleaned.length > 10) found.add(cleaned);
+    if (cleaned.length > 10) found.add(normalizeCleanUrl(cleaned));
   }
   return Array.from(found).slice(0, 12);
 }
