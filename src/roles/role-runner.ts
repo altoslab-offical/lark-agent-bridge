@@ -443,7 +443,7 @@ export class RoleRunner {
       rawText = `${rawText}\n\n⚠️ （以上内容接近长度上限已自动收口，如需续写请回复「继续」。）`;
     }
 
-    const parsed = parseDirective(rawText);
+    const parsed = parseDirective(rawText, { isQa: role.key === "qa-director" });
     const humanizedClean = await humanizeDraftIfNeeded({
       config: this.config,
       text: parsed.cleanText,

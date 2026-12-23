@@ -2,7 +2,8 @@
 
 > **你的任務**：協助使用者在這台本機 **Mac mini** 上把 `lark-agent-bridge` 接上 **Lark（國際版）**、**飛書（Feishu 國內版）** 與/或 **釘釘（DingTalk）**，透過 **API Key** 驅動 **Claude Agent SDK** 與/或 **OpenAI Codex SDK**，並設定成開機自動執行的常駐服務。
 >
-> 如需完整的三平台從零建 Bot 圖文步驟、移機停舊機清單、驗收測試矩陣與故障排除，請同步參考 [**HANDOVER.md**](./HANDOVER.md)。
+> 如需完整的三平台從零建 Bot 圖文步驟、移機停舊機清單、驗收測試矩陣與故障排除，請同步參考 [**HANDOVER.md**](./HANDOVER.md)。  
+> 如需讓老闆或主管全自動部署現有多 Bot 團隊，請讀 [**ANTI_ONBOARDING.md**](./ANTI_ONBOARDING.md)；如需**新建、培訓、接線與驗收任意新 AI 員工職位**（HR / 採購 / 銷售 / 投研 / 客服 / PR 等），請讀 [**ROLE_FACTORY.md**](./ROLE_FACTORY.md) 並使用 `npm run role:new` / `npm run role:check`。
 
 ---
 

@@ -233,37 +233,44 @@ export class TwitterSquadCoordinator {
 
         const simplified = this.simplifiedByJob.get(job.jobId) ?? true;
         const isRevise = result.directive.kind === "revise";
+        const isBlocked = result.directive.kind === "blocked";
         const isDuplicate =
           role.key === "accountant" && Boolean(this.ledgerDuplicateByJob.get(job.jobId));
         const isSkip =
           (role.key === "patrol-humor" || role.key === "auto-reply") &&
           /^(?:🔴|不建议海巡|先别硬回)/.test(visibleText.trim());
-        const verdictStatus: CardVerdictStatus = isRevise
-          ? "revise"
-          : isDuplicate
-            ? "duplicate"
-            : isSkip
-              ? "skip"
-              : role.key === "qa-director"
-                ? "pass"
-                : "normal";
+        const verdictStatus: CardVerdictStatus = isBlocked
+          ? "blocked"
+          : isRevise
+            ? "revise"
+            : isDuplicate
+              ? "duplicate"
+              : isSkip
+                ? "skip"
+                : role.key === "qa-director"
+                  ? "pass"
+                  : "normal";
 
         const header =
-          role.key === "qa-director"
-            ? isRevise
-              ? simplified
-                ? "⚠️ 需退回修改 / 人工复核"
-                : "⚠️ 需退回修改 / 人工覆核"
-              : simplified
-                ? "✅ 总编最终交付（可直接拍板）"
-                : "✅ 總編最終交付（可直接拍板）"
-            : role.displayName;
-        const cardColor = isRevise
-          ? "orange"
-          : isDuplicate
-            ? "yellow"
-            : isSkip
-              ? "red"
+          isBlocked
+            ? simplified
+              ? `🔴 ${role.displayName}（已拦停待确认）`
+              : `🔴 ${role.displayName}（已攔停待確認）`
+            : role.key === "qa-director"
+              ? isRevise
+                ? simplified
+                  ? "⚠️ 需退回修改 / 人工复核"
+                  : "⚠️ 需退回修改 / 人工覆核"
+                : simplified
+                  ? "✅ 总编最终交付（可直接拍板）"
+                  : "✅ 總編最終交付（可直接拍板）"
+              : role.displayName;
+        const cardColor = isBlocked || isSkip
+          ? "red"
+          : isRevise
+            ? "orange"
+            : isDuplicate
+              ? "yellow"
               : ROLE_CARD_COLORS[role.key];
         const appliedMem = this.memoryCountByJob.get(job.jobId) ?? 0;
         const footerParts: string[] = [];

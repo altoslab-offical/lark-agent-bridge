@@ -46,7 +46,7 @@ export interface RoleBotCredentials {
 }
 
 export interface HandoffDirective {
-  kind: "handoff" | "pass" | "revise";
+  kind: "handoff" | "pass" | "revise" | "blocked";
   targetRole?: RoleKey;
   instruction?: string;
 }

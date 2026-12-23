@@ -10,22 +10,45 @@ import type {
 
 const HANDOFF_RE = /\[\[\s*HANDOFF\s*:\s*([a-z0-9-]+)\s*(?:\|\s*([\s\S]*?))?\s*\]\]/i;
 const VERDICT_PASS_RE = /\[\[\s*VERDICT\s*:\s*PASS\s*\]\]/i;
+const VERDICT_BLOCKED_RE = /\[\[\s*VERDICT\s*:\s*BLOCKED\s*(?:\|\s*([\s\S]*?))?\s*\]\]/i;
 const VERDICT_REVISE_RE = /\[\[\s*VERDICT\s*:\s*REVISE\s*:\s*([a-z0-9-]+)\s*(?:\|\s*([\s\S]*?))?\s*\]\]/i;
 
-export function parseDirective(rawText: string): {
+export function parseDirective(
+  rawText: string,
+  options?: { isQa?: boolean },
+): {
   cleanText: string;
   directive: HandoffDirective;
 } {
-  let directive: HandoffDirective = { kind: "pass" };
+  let directive: HandoffDirective = options?.isQa
+    ? { kind: "blocked", instruction: "审查未给出明确裁决，已安全拦停待人工确认。" }
+    : { kind: "pass" };
 
+  const blockedMatch = rawText.match(VERDICT_BLOCKED_RE);
   const reviseMatch = rawText.match(VERDICT_REVISE_RE);
-  if (reviseMatch) {
+  if (blockedMatch) {
+    directive = {
+      kind: "blocked",
+      instruction: blockedMatch[1]?.trim() || "检测到阻断风险，已暂停自动放行。",
+    };
+  } else if (reviseMatch) {
     const candidate = reviseMatch[1].trim().toLowerCase();
-    if (isRoleKey(candidate)) {
+    if (options?.isQa === false) {
+      // Only QA roles are authorized to issue rework orders to other departments.
+      directive = {
+        kind: "blocked",
+        instruction: "非审查角色不得发起退回返工指令，已转人工确认。",
+      };
+    } else if (isRoleKey(candidate)) {
       directive = {
         kind: "revise",
         targetRole: candidate,
-        instruction: reviseMatch[2]?.trim() || "請依品質總監的修改意見重做。",
+        instruction: reviseMatch[2]?.trim() || "请依品质总监修改意见重做。",
+      };
+    } else {
+      directive = {
+        kind: "blocked",
+        instruction: `退回目标角色「${candidate}」未注册，已安全拦停。`,
       };
     }
   } else if (VERDICT_PASS_RE.test(rawText)) {
@@ -38,7 +61,12 @@ export function parseDirective(rawText: string): {
         directive = {
           kind: "handoff",
           targetRole: candidate,
-          instruction: handoffMatch[2]?.trim() || "請接續完成上一位夥伴交付的工作。",
+          instruction: handoffMatch[2]?.trim() || "请接续完成上一位同事交付的工作。",
+        };
+      } else {
+        directive = {
+          kind: "blocked",
+          instruction: `交接目标角色「${candidate}」未注册，已安全拦停。`,
         };
       }
     }
@@ -145,7 +173,9 @@ export class HandoffOrchestrator {
       let nextPrompt = "";
       let handoffLine = "";
 
-      if (result.directive.kind === "revise" && result.directive.targetRole) {
+      if (result.directive.kind === "blocked") {
+        handoffLine = `\n\n---\n🔴 **已安全拦停（未自动放行）**：${result.directive.instruction || "请老板人工确认。"}`;
+      } else if (result.directive.kind === "revise" && result.directive.targetRole) {
         if (job.qaRetriesUsed < job.maxQaRetries) {
           job.qaRetriesUsed += 1;
           nextRoleKey = result.directive.targetRole;

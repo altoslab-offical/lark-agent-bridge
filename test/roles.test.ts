@@ -33,11 +33,26 @@ test("parseDirective handles HANDOFF, VERDICT:PASS, and VERDICT:REVISE", () => {
 
   const r = parseDirective(
     "Hook 太軟。\n[[VERDICT:REVISE:copywriter|請重寫開頭並刪除套話]]",
+    { isQa: true },
   );
   assert.equal(r.directive.kind, "revise");
   assert.equal(r.directive.targetRole, "copywriter");
   assert.equal(r.directive.instruction, "請重寫開頭並刪除套話");
   assert.equal(r.cleanText, "Hook 太軟。");
+
+  // Fail-closed directive guards
+  const blocked = parseDirective("有硬伤\n[[VERDICT:BLOCKED|缺少来源]]", { isQa: true });
+  assert.equal(blocked.directive.kind, "blocked");
+  assert.equal(blocked.directive.instruction, "缺少来源");
+
+  const qaNoVerdict = parseDirective("风险未消除，禁止批准", { isQa: true });
+  assert.equal(qaNoVerdict.directive.kind, "blocked");
+
+  const nonQaRevise = parseDirective("[[VERDICT:REVISE:accountant|重做]]", { isQa: false });
+  assert.equal(nonQaRevise.directive.kind, "blocked");
+
+  const unknownTarget = parseDirective("[[VERDICT:REVISE:ghost-bot|重做]]", { isQa: true });
+  assert.equal(unknownTarget.directive.kind, "blocked");
 });
 
 test("formatLarkMention emits real Lark <at> when open_id exists", () => {
