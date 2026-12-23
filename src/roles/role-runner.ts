@@ -498,7 +498,7 @@ export class RoleRunner {
         userPrompt: contextHeader,
         imagePaths: safeImages,
         pdfPaths: safePdfs,
-        maxTokens: role.key === "auto-reply" ? 900 : 3500,
+        maxTokens: role.key === "auto-reply" ? 2200 : 3500,
         signal: input.signal,
       });
       rawText = primaryRes.text;
@@ -576,7 +576,7 @@ export class RoleRunner {
             },
           ],
           userPrompt: `${contextHeader}\n\n【前线初判】\n${rawText}`,
-          maxTokens: 1200,
+          maxTokens: 3000,
           signal: input.signal,
         });
         rawText = escRes.text;
