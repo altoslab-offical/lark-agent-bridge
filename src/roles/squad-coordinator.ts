@@ -352,12 +352,19 @@ export class TwitterSquadCoordinator {
     }
 
     if (action === "approve") {
-      await bridge.sendText(
-        chatId,
-        "收到，這版已定稿！要定時提醒發文，直接跟我說「明早 9 點提醒我發」就行。",
-        params.messageId,
-      );
-      return { toast: "已定稿", type: "success" };
+      const replyText =
+        params.roleKey === "accountant"
+          ? "收到，這筆帳務已核對確認！補齊憑證或有新進出帳直接傳群裡就行。"
+          : params.roleKey === "legal-counsel"
+            ? "收到，這版條款已確認！有新合同或對方回覆直接貼來就好。"
+            : params.roleKey === "patrol-humor" || params.roleKey === "auto-reply"
+              ? "收到，已選定這條回覆！要調整語氣或換個角度直接說。"
+              : "收到，這版已定稿！要定時提醒發文，直接跟我說「明早 9 點提醒我發」就行。";
+      await bridge.sendText(chatId, replyText, params.messageId);
+      return {
+        toast: params.roleKey === "accountant" ? "已核對確認" : "已定稿",
+        type: "success",
+      };
     }
 
     // Dispatch real follow-up execution asynchronously (keep callback under 3s!)
