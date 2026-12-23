@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import * as lark from "@larksuiteoapi/node-sdk";
 import type { ApprovalManager } from "../approvals.js";
 import type { MessageDeduplicator } from "../dedup.js";
@@ -24,6 +25,15 @@ export interface RegionBridgeOptions {
   approvals: ApprovalManager;
   streamFlushMs: number;
   onMessage: (msg: IncomingMessage, bridge: RegionBridgeLike) => Promise<void>;
+  onQuickAction?: (params: {
+    action: string;
+    roleKey: string;
+    jobId: string;
+    operatorOpenId: string;
+    chatId: string;
+    messageId: string;
+    bridge: RegionBridge;
+  }) => Promise<{ toast: string; type?: "success" | "info" | "warning" }>;
 }
 
 interface RawMessageReceiveEvent {
@@ -38,6 +48,8 @@ interface RawMessageReceiveEvent {
   };
   message?: {
     message_id?: string;
+    parent_id?: string;
+    root_id?: string;
     chat_id?: string;
     chat_type?: string;
     message_type?: string;
@@ -55,9 +67,33 @@ interface RawCardActionTriggerEvent {
   operator?: {
     open_id?: string;
   };
+  context?: {
+    open_chat_id?: string;
+    open_message_id?: string;
+  };
   action?: {
     value?: Record<string, unknown>;
   };
+}
+
+function extractNestedCardText(node: unknown, out: string[]): void {
+  if (!node) return;
+  if (Array.isArray(node)) {
+    for (const item of node) extractNestedCardText(item, out);
+    return;
+  }
+  if (typeof node === "object") {
+    const obj = node as Record<string, unknown>;
+    if (typeof obj.text === "string" && obj.text.trim()) {
+      out.push(obj.text.trim());
+    } else if (typeof obj.content === "string" && obj.content.trim()) {
+      out.push(obj.content.trim());
+    } else if (obj.title && typeof obj.title === "object") {
+      extractNestedCardText(obj.title, out);
+    }
+    if (obj.elements) extractNestedCardText(obj.elements, out);
+    if (obj.body) extractNestedCardText(obj.body, out);
+  }
 }
 
 export class RegionBridge implements RegionBridgeLike {
@@ -74,6 +110,8 @@ export class RegionBridge implements RegionBridgeLike {
   private readonly approvals: ApprovalManager;
   private readonly streamFlushMs: number;
   private readonly onMessage: RegionBridgeOptions["onMessage"];
+  private readonly onQuickAction?: RegionBridgeOptions["onQuickAction"];
+  private readonly chatNameCache = new Map<string, string>();
 
   constructor(options: RegionBridgeOptions) {
     this.region = options.region;
@@ -83,6 +121,7 @@ export class RegionBridge implements RegionBridgeLike {
     this.approvals = options.approvals;
     this.streamFlushMs = options.streamFlushMs;
     this.onMessage = options.onMessage;
+    this.onQuickAction = options.onQuickAction;
 
     const domain =
       options.region === "feishu" ? lark.Domain.Feishu : lark.Domain.Lark;
@@ -223,6 +262,8 @@ export class RegionBridge implements RegionBridgeLike {
           pinnedAgent: this.pinnedAgent,
           eventId: data.event_id,
           messageId,
+          parentId: message.parent_id,
+          rootId: message.root_id,
           chatId: message.chat_id ?? "",
           chatType: message.chat_type ?? "p2p",
           senderOpenId: data.sender?.sender_id?.open_id ?? "",
@@ -244,6 +285,31 @@ export class RegionBridge implements RegionBridgeLike {
       },
       "card.action.trigger": async (data: RawCardActionTriggerEvent) => {
         const value = data.action?.value ?? {};
+        if (value.action === "role_quick_action" && this.onQuickAction) {
+          const quickAction =
+            typeof value.quick_action === "string" ? value.quick_action : "";
+          const roleKey =
+            typeof value.role_key === "string" ? value.role_key : "";
+          const jobId = typeof value.job_id === "string" ? value.job_id : "";
+          const operatorOpenId = data.operator?.open_id ?? "";
+          const chatId = data.context?.open_chat_id ?? "";
+          const messageId = data.context?.open_message_id ?? "";
+          const res = await this.onQuickAction({
+            action: quickAction,
+            roleKey,
+            jobId,
+            operatorOpenId,
+            chatId,
+            messageId,
+            bridge: this,
+          });
+          return {
+            toast: {
+              type: res.type ?? "info",
+              content: res.toast,
+            },
+          };
+        }
         if (value.action !== "tool_approval") {
           return {};
         }
@@ -346,6 +412,40 @@ export class RegionBridge implements RegionBridgeLike {
     );
   }
 
+  async sendImage(
+    chatId: string,
+    filePath: string,
+    replyToMessageId?: string,
+  ): Promise<string | undefined> {
+    const upload = await this.client.im.v1.image.create({
+      data: {
+        image_type: "message",
+        image: fs.createReadStream(filePath),
+      },
+    });
+    const imageKey = upload?.image_key;
+    if (!imageKey) {
+      throw new Error("Lark im.v1.image.create 未回傳 image_key。");
+    }
+    const content = JSON.stringify({ image_key: imageKey });
+    if (replyToMessageId) {
+      const res = await this.client.im.v1.message.reply({
+        path: { message_id: replyToMessageId },
+        data: { msg_type: "image", content },
+      });
+      return res.data?.message_id;
+    }
+    const res = await this.client.im.v1.message.create({
+      params: { receive_id_type: "chat_id" },
+      data: {
+        receive_id: chatId,
+        msg_type: "image",
+        content,
+      },
+    });
+    return res.data?.message_id;
+  }
+
   createStreamingCard(
     chatId: string,
     title: string,
@@ -357,6 +457,86 @@ export class RegionBridge implements RegionBridgeLike {
       replyToMessageId,
       flushMs: this.streamFlushMs,
     });
+  }
+
+  async getChatName(chatId: string): Promise<string | undefined> {
+    if (!chatId) return undefined;
+    const cached = this.chatNameCache.get(chatId);
+    if (cached !== undefined) return cached || undefined;
+    try {
+      const res = await this.client.im.v1.chat.get({
+        path: { chat_id: chatId },
+      });
+      const name = res.data?.name?.trim() ?? "";
+      this.chatNameCache.set(chatId, name);
+      return name || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async getRecentChatHistory(
+    chatId: string,
+    limit = 15,
+  ): Promise<Array<{ senderType: "user" | "bot"; timeLabel?: string; text: string }>> {
+    if (!chatId) return [];
+    try {
+      const res = await this.client.im.v1.message.list({
+        params: {
+          container_id_type: "chat",
+          container_id: chatId,
+          sort_type: "ByCreateTimeDesc",
+          page_size: limit,
+        },
+      });
+      const items = res.data?.items ?? [];
+      return items
+        .slice()
+        .reverse()
+        .map((m) => {
+          const senderType: "user" | "bot" =
+            m.sender?.sender_type === "app" ? "bot" : "user";
+          const createMs = Number(m.create_time);
+          const timeLabel =
+            Number.isFinite(createMs) && createMs > 0
+              ? new Date(createMs).toLocaleTimeString("zh-TW", {
+                  timeZone: "Asia/Taipei",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hour12: false,
+                })
+              : undefined;
+          let text = "";
+          try {
+            const parsed = JSON.parse(m.body?.content ?? "{}") as {
+              text?: string;
+              title?: string;
+              header?: { title?: { content?: string } };
+              elements?: unknown;
+              body?: unknown;
+            };
+            if (typeof parsed.text === "string" && parsed.text.trim()) {
+              text = parsed.text;
+            } else {
+              const parts: string[] = [];
+              if (typeof parsed.title === "string" && parsed.title.trim()) {
+                parts.push(parsed.title.trim());
+              }
+              if (typeof parsed.header?.title?.content === "string" && parsed.header.title.content.trim()) {
+                parts.push(parsed.header.title.content.trim());
+              }
+              extractNestedCardText(parsed.body ?? parsed.elements, parts);
+              text = parts.join(" ");
+            }
+          } catch {
+            text = "";
+          }
+          return { senderType, timeLabel, text: text.trim().slice(0, 600) };
+        })
+        .filter((x) => Boolean(x.text));
+    } catch {
+      return [];
+    }
   }
 
   async downloadAttachments(

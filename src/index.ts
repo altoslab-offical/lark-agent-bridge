@@ -6,6 +6,7 @@ import { loadConfig, validateConfig } from "./config.js";
 import { MessageDeduplicator } from "./dedup.js";
 import { DingTalkBridge } from "./dingtalk/dingtalk-bridge.js";
 import { RegionBridge } from "./lark/region-bridge.js";
+import { TwitterSquadCoordinator } from "./roles/squad-coordinator.js";
 import { MessageRouter } from "./router.js";
 import { SessionStore } from "./session-store.js";
 import type { RegionBridgeLike } from "./types.js";
@@ -108,13 +109,25 @@ async function main(): Promise<void> {
   );
   console.log("========================================");
 
+  const squadCoordinator = new TwitterSquadCoordinator({
+    config,
+    dedup,
+    approvals,
+  });
+
   for (const bridge of bridges) {
     await bridge.start?.();
+  }
+  await squadCoordinator.start();
+  const mountedRoles = squadCoordinator.getMountedRoleNames();
+  if (mountedRoles.length > 0) {
+    console.log(` Role Squad:     ${mountedRoles.join(", ")}`);
   }
 
   const shutdown = (signalName: string) => {
     console.log(`\nReceived ${signalName}, aborting active tasks and shutting down...`);
     queue.abortAll();
+    squadCoordinator.stop();
     for (const bridge of bridges) {
       try {
         void bridge.stop?.();

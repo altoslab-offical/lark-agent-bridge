@@ -37,6 +37,8 @@ export interface IncomingMessage {
   pinnedAgent?: AgentKind;
   eventId?: string;
   messageId: string;
+  parentId?: string;
+  rootId?: string;
   chatId: string;
   chatType: "p2p" | "group" | string;
   senderOpenId: string;

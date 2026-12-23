@@ -1,0 +1,345 @@
+# ANTI_ONBOARDING.md — 給接手方 Antigravity（`anti`）的全自動部署與建置指令書
+
+> **給接手方 `anti` 的最高指令**：
+> 你的任務是在這台新 Mac mini 上**全自動**把整套「**9 隻職位 AI Bot × 7 大業務與行政群組（+ 飛書 / 釘釘雙 Bot）**」架起來、連通、測試到**老闆可直接驗收的最高品質**。
+>
+> **鐵律（絕不偷懶推給老闆手動做）**：
+> - **只要你自己的瀏覽器工具或終端機能做到的事，一律你自己去拿、自己去填、自己去點、自己去驗證！**
+> - 例如：建立 Lark Custom App、開通 **9 個 tenant scopes**、點開 App Secret 顯示眼睛圖示（`VisibleOutlined`）自動抓取憑證寫進 `.env` (`0600`)、綁定 WebSocket 長連接事件與回調、送出版本發布、把 Bot 拉進對應群組、用真實 `@` 選單觸發端對端測試、讀回截圖與 `data/jobs/*.md` 驗證 `slop = 0`——**全部由你自己執行**。
+> - **只有在真正無法自動化的關卡才請老闆出手**（例如：掃 QR 碼登入開放平台、企業管理員核准應用上架、提供外部供應商尚未出現在瀏覽器裡的 API Key）。
+> - **安全紅線**：抓到的所有 `App Secret`、`Client Secret`、`API Key` 只直接寫進本機 `.env`（`chmod 600 .env`），**絕不**印在對話紀錄、log 或 git commit 中。
+
+---
+
+## 0. 一鍵複製給接手方 `anti` 的啟動指令
+
+老闆或主管只需在專案目錄對自己的 `anti` 貼上這一段，就可以直接全自動跑到驗收：
+
+```text
+請先完整閱讀專案根目錄的 ANTI_ONBOARDING.md 與 HANDOVER.md，
+依照 ANTI_ONBOARDING.md 的 Phase 1 → Phase 6 在這台 Mac mini 全自動完成部署與測試。
+
+執行原則：
+1. 凡是你能透過終端機或瀏覽器子代理自動拿到的資料（App ID、點眼睛圖示讀取 App Secret、開權限、綁長連接事件與回調、提交發布、拉 Bot 入群、跑測試、抓 group chat_id），一律由你自己自動完成，不要叫我手動去複製或點擊。
+2. 只有在需要我掃碼登入、管理員點核准、或提供外部 API Key（Anthropic / OpenAI / xAI Grok / BytePlus Seedance）時，才一次列出清單向我要。
+3. 絕不可把任何 Secret / API Key 原文印在回覆或 log 中，`.env` 權限必須鎖定 0600。
+4. 全部完成後，用 API 與群組現場實測驗證：9/9 Bot 可讀群組名稱與歷史（im:chat:readonly + im:message.group_msg）、Schema 2.0 按鈕卡片正常顯示、去 AI 味分數 slop=0、且零錯誤後再向我回報。
+```
+
+---
+
+## 1. 建置邏輯與設計哲學（為什麼這樣設計）
+
+這套系統不是「把 LLM 接進聊天室」，而是以**中國大廠總裁／騰訊副總驗收標準**設計的 **多 Bot 協作 AI 團隊**：
+
+### A. 核心架構（`src/roles/`）
+1. **一職位一 Bot（獨立身分、獨立頭像、真實互 `@` 分工）**：
+   - 7 大業務與行政群組共用 **9 隻職位 Bot**（核心職位跨群複用，不重複亂建 25 隻 Bot 浪費管理員審核）。
+   - **解決 Lark/Feishu 平台封鎖 Bot-to-Bot 事件的坑**：Lark 預設不推播機器人發出的 `im.message.receive_v1`（防死循環）。本專案用 [`src/roles/handoff-bus.ts`](./src/roles/handoff-bus.ts) 雙軌解決：
+     - **視覺上**：Bot A 在群組發出真實 `<at user_id="ou_...">` 標籤點名 Bot B。
+     - **底層上**：同進程 Handoff Bus 直接把結構化產出、來源 URL、實體圖片路徑交給 Bot B 佇列（內建防死循環 `maxHops=9`、`maxQaRetries=2`）。
+2. **「只給老闆看結果」的噪音過濾**：
+   - 一條龍協作時，中間幾棒（`選題 → 文案 → 圖生成`）只發 **1～2 行精簡交接通知**（無 raw `**`、保留實體配圖與藍字 `@`）。
+   - 完整草稿與審查過程自動存到 `data/jobs/<jobId>.md`；老闆平常只看到 `品質總監` 的最終拍板卡片，想查細節直接說 **「看完整版」**。
+3. **零 `/` 指令・純中國老闆自然語言體驗**：
+   - [`src/roles/boss-intents.ts`](./src/roles/boss-intents.ts) 與 [`src/roles/squad-coordinator.ts`](./src/roles/squad-coordinator.ts) 聽懂簡繁體自然口吻：
+     - 「**帮我搞一篇今天小红书爆款短笔记**」「**整一套今天 X 上最值得大陆老板发的 AI 热门短评**」→ 自動一條龍
+     - 「**拍**」「**发 A**」「**写信**」「**出图**」「**改短**」「**换简体**」→ **免重 `@`**，10 分鐘內自動喚醒上一隻 Bot 執行真正下一步（`拍` 會真產出 Seedance 2.6 開拍包；`写信` 會真起草談判修改函）
+     - 「**明早 9 点帮我发这篇**」「**有啥排期**」「**取消排期**」→ 自然語言排程提醒（`data/schedules.json`）
+     - 「**算了 / 停**」→ 立即中止；「**看完整版**」→ 展開歸檔過程
+4. **Lark / Feishu Interactive Card Schema 2.0 一鍵按鈕**：
+   - [`src/roles/card-renderer.ts`](./src/roles/card-renderer.ts) 輸出 `schema: "2.0"` 卡片，底部自帶可點擊按鈕（`定稿` / `改短一點` / `出配圖` / `定稿開拍包` / `起草修改信` / `確認已核` / `看完整版`），`RegionBridge` 透過 `card.action.trigger` 即時非同步執行。
+   - **禁止 Markdown `|` 表格與 `###` 標題**（在舊版或窄螢幕卡片容易跑版）。
+5. **硬性去 AI 味（Anti-AI-Slop Skill + 自動洗稿）**：
+   - 規範檔：[`roles/shared/anti-ai-voice.md`](./roles/shared/anti-ai-voice.md)（自動注入全部 9 隻 Bot）。
+   - 檢測器：[`src/roles/anti-ai-lint.ts`](./src/roles/anti-ai-lint.ts)（偵測「不是…而是…」「可以交給 AI，責任還是…」「當…最後誰來…」「在這個…時代」「賦能/閉環/抓手/底層邏輯」等 12 類中英文 AI 句式）。
+   - 命中 `score >= 2` 時，[`src/roles/role-runner.ts`](./src/roles/role-runner.ts) 自動用 `claude-sonnet-5-6` 做 1 次洗稿再進群，確保 **`slop = 0`**。
+6. **真正讀懂群組上下文 + 時間戳**：
+   - 全部 9 隻 Bot 開通 **`im:chat:readonly`** + **`im:message.group_msg`**。
+   - `getRecentChatHistory()` 使用遞迴文字抽取器解析 **Lark 巢狀互動卡片 JSON (`{ tag: "text", text }`)**，並附上 **`HH:mm`（Asia/Taipei）時間戳**，讓「上面 12:51～12:55 討論的那段」精準對上。
+   - 本機另有 `data/chat-memory.json` 共享記憶與 `data/chat-contexts.json` 群組場景鎖定作為雙保險。
+7. **安全隔離**：
+   - `buildSanitizedAgentEnv()` 隔絕平台 Secret 與跨家 API Key。
+   - `ClaudeRunner` 設 `settingSources: []`，絕不讀取本機個人 `~/.claude/CLAUDE.md` 或私有知識庫。
+
+---
+
+## 2. 9 隻職位 Bot 與模型最強能力配置表
+
+| # | `.env` 前綴 (`LARK_ROLE_*`) | Bot 名稱 | 描述 | 主力模型與關鍵參數 | 不可取代的強項 |
+| :-: | :--- | :--- | :--- | :--- | :--- |
+| 1 | `TOPIC_SCOUT` | `熱門話題 選題` | `跨平台 24h 熱點雷達與選題編輯` | **`grok-4.7`** (`x_search` + `from_date`/`to_date` + `max_turns:4`)；備援 `gpt-6.2-sol` (`web_search`) | 原生即時抓取 X 過去 24h 真實爆帖與互動數，免 Cookie |
+| 2 | `COPYWRITER` | `文案生成` | `跨平台首席主筆（X / Threads / 小紅書）` | **`claude-opus-5-6`** (Prompt Cache + 自適應思考) | 中文/英文敘事語感與去 AI 味天花板，自動依群組切規則 |
+| 3 | `VISUAL_DESIGNER` | `圖生成` | `跨平台視覺設計總監` | 企劃 `gpt-6.2-sol` (`reasoning:medium`) + 生圖 **`gpt-image-2.6-sunburst`** (草稿 `flare`) | 與 `flare` 同價但中英文字形、雜誌感構圖與一致性遠勝；直接上傳實體 PNG |
+| 4 | `AUTO_REPLY` | `自動回覆` | `社群互動與公關專員` | **`claude-haiku-5-5`** (`$0.10/$0.50`)；偵測 L3 高風險自動升 **`claude-opus-5-6`** | 極低延遲省 40 倍成本，高風險/VIP 互動自動升級主管把關 |
+| 5 | `QA_DIRECTOR` | `品質總監` | `大老闆視角跨模型盲審總編` | **`gpt-6.3-astra`** (`reasoning:medium` + 多模態 `input_image`) | 跨供應商盲審避免護短＋**直接逐像素審查配圖字形與構圖** |
+| 6 | `PATROL_HUMOR` | `海巡幽默BOT` | `Threads 在地化機智海巡回文專員` | **`claude-opus-5-6`** (Prompt Cache) | 1 句好笑不尷尬的機智回文，自動避開政治/族群引戰 |
+| 7 | `YOUTUBE_SCRIPT` | `YouTube 腳本` | `YouTube 高留存爆款腳本與分鏡編劇` | **`claude-opus-5-6`** + **`dreamina-seedance-2-6-261215`** (`seedance-gen.ts`) | 高留存 60s Shorts 分鏡，回「拍」產出逐鏡 Seedance 2.6 開拍包 |
+| 8 | `ACCOUNTANT` | `會計專員` | `薪資計算、公司進帳與公司支出財務秘書` | **`gpt-6.3-astra`** (`reasoning:medium` + 發票圖片 OCR) | 雙幣別不亂加、會讀群組歷史自動抓重複記帳、區分大陸/台灣稅務社保 |
+| 9 | `LEGAL_COUNSEL` | `法務專員` | `合約生成與合約檢查法務特助` | **`claude-opus-5-6`** (長文本＋自我檢核) | 紅黃綠燈快篩、抓無限賠償/IP/自動續約陷阱、回「寫信」起草修改函 |
+
+### 7 大群組掛載矩陣
+
+| 群組名稱 | 場景 Key (`chat-contexts.json`) | 要拉入的 Bot |
+| :--- | :--- | :--- |
+| `推特 經營` | `twitter` | `熱門話題 選題`、`文案生成`、`圖生成`、`自動回覆`、`品質總監`（5 隻） |
+| `海外資訊蒐集` | `overseas` | `熱門話題 選題`、`品質總監`（2 隻） |
+| `thread 經營` | `threads` | `海巡幽默BOT`、`文案生成`、`圖生成`、`品質總監`（4 隻） |
+| `小紅書經營` | `xhs` | `熱門話題 選題`、`文案生成`、`圖生成`、`品質總監`（4 隻） |
+| `Youtube 自動經營` | `youtube` | `熱門話題 選題`、`YouTube 腳本`、`圖生成`、`品質總監`（4 隻） |
+| `會計部門` | `accounting` | `會計專員`（1 隻） |
+| `法務部門` | `legal` | `法務專員`（1 隻） |
+
+*(另有 `抖音經營` 等群組可掛基礎雙 Bot：`Claude Bot` + `Codex Bot`。)*
+
+---
+
+## 3. 接手方 `anti` 全自動執行 SOP（Phase 1 → Phase 6）
+
+### Phase 1：環境準備與基準驗證（`anti` 自動執行）
+
+```bash
+node -v && npm -v   # 需 Node.js >= 20；若無請跑 brew install node@22
+npm install
+npm run typecheck && npm run build && npm test
+mkdir -p ~/workspace data/generated data/jobs
+test -f .env || (cp .env.example .env && chmod 600 .env)
+```
+
+預期：`typecheck`、`build` exit `0`，`npm test` 全部通過（基準 **40/40 pass**）。
+
+### Phase 2：檢查外部 API Key（只問真的缺的）
+
+`anti` 先在終端確認 `.env` 缺少哪些 Key（**絕對不要印出值**）：
+
+```bash
+for k in ANTHROPIC_API_KEY OPENAI_API_KEY XAI_API_KEY ARK_API_KEY; do
+  if grep -qE "^${k}=.+" .env; then echo "$k=SET"; else echo "$k=MISSING"; fi
+done
+```
+
+若缺 Key，**一次問完**老闆：
+- `ANTHROPIC_API_KEY`（必填：文案 / 海巡 / YouTube 腳本 / 法務 / 自動回覆 / 去 AI 味自動洗稿）
+- `OPENAI_API_KEY`（必填：品質總監 / 會計 / 生圖 `gpt-image-2.6-sunburst` / 搜尋備援）
+- `XAI_API_KEY`（強烈建議：`grok-4.7` 原生即時 X 搜尋）
+- `ARK_API_KEY`（選填，YouTube Seedance 2.6 生片用；**注意區域差異**）：
+  - **BytePlus 國際版**：`ARK_BASE_URL=https://ark.ap-southeast.bytepluses.com/api/v3`、`SEEDANCE_MODEL=dreamina-seedance-2-6-261215`
+  - **火山方舟中國版**：`ARK_BASE_URL=https://ark.cn-beijing.volces.com/api/v3`、`SEEDANCE_MODEL=doubao-seedance-2-6-261215`
+
+寫入 `.env` 後**務必用這段腳本實測每個 Key 的真實連通性與可用模型（零洩漏）**：
+
+```bash
+node -e '
+const fs = require("fs");
+const env = require("dotenv").parse(fs.readFileSync(".env", "utf8"));
+(async () => {
+  const checks = [
+    ["Anthropic", "https://api.anthropic.com/v1/models?limit=10", { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" }],
+    ["OpenAI", "https://api.openai.com/v1/models", { Authorization: `Bearer ${env.OPENAI_API_KEY}` }],
+    ["xAI Grok", "https://api.x.ai/v1/models", { Authorization: `Bearer ${env.XAI_API_KEY}` }],
+    ["Seedance Ark", `${(env.ARK_BASE_URL || "https://ark.ap-southeast.bytepluses.com/api/v3").replace(/\/+$/,"")}/models`, { Authorization: `Bearer ${env.ARK_API_KEY}` }],
+  ];
+  for (const [name, url, headers] of checks) {
+    if (!Object.values(headers).some(v => v && !String(v).includes("undefined"))) { console.log(name, "SKIPPED"); continue; }
+    const r = await fetch(url, { headers });
+    console.log(name, "STATUS:", r.status);
+  }
+})();
+'
+```
+
+### Phase 3：`anti` 全自動建立 9 隻 Lark App 並**自行抓取 App ID + App Secret**
+
+> **重要**：這一步由 `anti` **透過自己的瀏覽器代理全自動完成**，不要叫老闆自己開後台複製 Secret。唯一需要老闆配合的是「確認已登入目標企業組織的 `https://open.larksuite.com/app`」（**切勿建在個人測試組織，否則無法拉進企業群**）。
+
+對第 2 節表格中的 **9 隻 Bot** 依序執行：
+1. `https://open.larksuite.com/app` → 確認右上角為目標企業組織 → **Create Custom App**，填入對應名稱與描述。
+2. 左側 **Add Features（添加應用能力）** → **Bot（機器人）** → **Add**。
+3. 左側 **Permissions & Scopes（權限管理）** → **Batch Import/Export Scopes（批量導入）**，貼上這份完整 **9 個 tenant scopes JSON**：
+
+```json
+{
+  "scopes": {
+    "tenant": [
+      "im:message",
+      "im:message:send_as_bot",
+      "im:message.p2p_msg:readonly",
+      "im:message.group_at_msg:readonly",
+      "im:message:update",
+      "im:resource",
+      "cardkit:card:write",
+      "im:chat:readonly",
+      "im:message.group_msg"
+    ],
+    "user": []
+  }
+}
+```
+
+   *(其中 `im:chat:readonly` 讀群名自動切場景；`im:message.group_msg` 讀群組完整上下文與非 `@` 歷史討論；`im:resource` 下載發票/收據/合約圖片與附件；`cardkit:card:write` 串流卡片。)*
+
+4. 左側 **Credentials & Basic Info（憑證與基礎資訊）**：
+   - 讀取 **`App ID`**（`cli_...`）。
+   - **自行點擊 `App Secret` 右側顯示眼睛圖示（`VisibleOutlined`）**，讀取明文 Secret（僅在內部寫入 `.env`，**絕不在對話中回顯**）。
+   - 寫入 `.env` 對應欄位 `LARK_ROLE_<KEY>_APP_ID` 與 `LARK_ROLE_<KEY>_APP_SECRET`（`chmod 600 .env`）。
+5. **先啟動本機橋接器**（必須先連上 WS，Lark 才允許儲存長連接！）：
+
+```bash
+npm run build
+./scripts/launchd.sh install
+sleep 16
+grep -E 'lark:role:|Role Squad:' logs/stdout.log | tail -n 15
+```
+
+   確認 **9/9** 隻全部印出 `WebSocket long connection started.` 與 `Role Squad:` 列出全部 9 隻。
+6. 回到每個 App 的 **Events and Callbacks（事件與回調）**：
+   - 事件配置 → **使用長連接接收事件** → **Save** → 加入 **`im.message.receive_v1`**。
+   - 回調配置 → **使用長連接接收回調** → **Save** → 加入 **`card.action.trigger`**。
+7. 回到每個 App 的 **Version Management & Release（版本管理與發布）**：
+   - 建立版本 `1.0.0`，可用範圍選 **`全部成员`**，送出 **`申请线上发布`**。
+   - 若顯示 **`审核中`**，一次把 9 隻清單給企業管理員核准；若自動過審則直接變 **`已发布`**。
+
+### Phase 4：`anti` 全自動驗證權限、自動抓取並鎖定全部 7 個群組 `chat_id`
+
+等管理員核准（或自動過審）並將對應 Bot 拉進第 2 節矩陣的 **7 個群組** 後，`anti` 執行這支 **全自動 API 稽核＋自動產生 `data/chat-contexts.json` 腳本**：
+
+```bash
+node -e '
+const fs = require("fs");
+const env = require("dotenv").parse(fs.readFileSync(".env", "utf8"));
+const bots = [
+  ["topic-scout", "熱門話題 選題", "TOPIC_SCOUT"],
+  ["copywriter", "文案生成", "COPYWRITER"],
+  ["visual-designer", "圖生成", "VISUAL_DESIGNER"],
+  ["auto-reply", "自動回覆", "AUTO_REPLY"],
+  ["qa-director", "品質總監", "QA_DIRECTOR"],
+  ["patrol-humor", "海巡幽默BOT", "PATROL_HUMOR"],
+  ["youtube-script", "YouTube 腳本", "YOUTUBE_SCRIPT"],
+  ["accountant", "會計專員", "ACCOUNTANT"],
+  ["legal-counsel", "法務專員", "LEGAL_COUNSEL"],
+];
+const inferCtx = (name) => {
+  const s = (name || "").toLowerCase();
+  if (/會計|会计|財務|财务/.test(s)) return "accounting";
+  if (/法務|法务/.test(s)) return "legal";
+  if (/海外/.test(s)) return "overseas";
+  if (/小紅書|小红书|xhs/.test(s)) return "xhs";
+  if (/thread/.test(s)) return "threads";
+  if (/youtube|yt/.test(s)) return "youtube";
+  if (/抖音|douyin/.test(s)) return "douyin";
+  return "twitter";
+};
+(async () => {
+  const ctxMap = {};
+  const groups = new Map();
+  let allOk = true;
+  for (const [key, label, tok] of bots) {
+    const id = env[`LARK_ROLE_${tok}_APP_ID`];
+    const sec = env[`LARK_ROLE_${tok}_APP_SECRET`];
+    if (!id || !sec) { console.log(`MISSING ${label}`); allOk = false; continue; }
+    const tr = await fetch("https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ app_id: id, app_secret: sec })
+    });
+    const token = (await tr.json()).tenant_access_token;
+    if (!token) { console.log(`TOKEN_FAIL ${label}`); allOk = false; continue; }
+    const cr = await fetch("https://open.larksuite.com/open-apis/im/v1/chats?page_size=50", {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const cj = await cr.json();
+    const chats = cj.data?.items || [];
+    let msgStatus = "NO_GROUP";
+    if (chats.length > 0) {
+      const mr = await fetch(`https://open.larksuite.com/open-apis/im/v1/messages?container_id_type=chat&container_id=${chats[0].chat_id}&sort_type=ByCreateTimeDesc&page_size=5`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const mj = await mr.json();
+      msgStatus = mj.code === 0 ? `OK(${(mj.data?.items || []).length})` : `ERR(${mj.code})`;
+      if (mj.code !== 0) allOk = false;
+    }
+    for (const c of chats) {
+      ctxMap[c.chat_id] = inferCtx(c.name);
+      const info = groups.get(c.chat_id) || { name: c.name, bots: [] };
+      info.bots.push(label);
+      groups.set(c.chat_id, info);
+    }
+    console.log(`BOT ${label} | chatList=${cj.code === 0 ? "OK" : "ERR(" + cj.code + ")"} | groups=${chats.length} | msgList=${msgStatus}`);
+  }
+  fs.mkdirSync("data", { recursive: true });
+  fs.writeFileSync("data/chat-contexts.json", JSON.stringify(ctxMap, null, 2));
+  console.log("\n=== SAVED data/chat-contexts.json ===");
+  for (const [cid, g] of groups.entries()) {
+    console.log(`GROUP "${g.name}" (${ctxMap[cid]}) -> [${g.bots.join(", ")}]`);
+  }
+  if (!allOk) process.exit(1);
+})();
+' && ./scripts/launchd.sh restart
+```
+
+*(這支腳本會**自動抓齊所有群組 `chat_id` 寫入 `data/chat-contexts.json`**，完全不需要老闆去群組打 `/whoami` 查 ID。)*
+
+### Phase 5：`anti` 全自動品質驗收（必過門檻）
+
+1. **自動化測試與體檢**：
+   ```bash
+   npm run doctor
+   npm run typecheck && npm run build && npm test
+   ```
+2. **在 7 個群組用真實 `@` 選單各跑 1 則大陸老闆口吻範例**：
+   - `推特 經營`：`@熱門話題 選題 整一套今天 X 上最值得大陆老板发的 AI 热门短评，简体，别太 AI 味。`
+   - `海外資訊蒐集`：`@熱門話題 選題 帮我整理今天海外推特最值得关注的 3 条 AI 动态，简短给重点和来源。`
+   - `thread 經營`：`@海巡幽默BOT 看到一条贴文说「老板开会说今年降本增效，结果先砍了下午茶，没砍没用的周会」，帮我想个好笑不踩雷的回复。`
+   - `小紅書經營`：`@文案生成 帮我搞一篇今天小红书爆款短笔记：公司怎么让 AI 团队接力做内容，简体，带封面建议。`
+   - `Youtube 自動經營`：`@YouTube 腳本 帮我规划一条 60 秒 Shorts：老板花钱买了 AI 工具，为什么员工还是不用？`
+   - `會計部門`：`@會計專員 本月进账：客户A 对公转账 120000 RMB（已开增值税专票）；支出：Claude API 320 USD、OpenAI API 180 USD、员工工资 45000 RMB。帮我汇总并提醒注意点。`
+   - `法務部門`：`@法務專員 帮我起草一份简单的《AI 咨询外包服务合同》核心框架，含付款节点、知识产权归属和赔偿上限，缺的信息标待填。`
+3. **跑去 AI 味自動稽核（目標：全數 `slop = 0`）**：
+
+```bash
+node --input-type=module -e '
+import fs from "node:fs";
+import path from "node:path";
+import { detectAiSlop } from "./dist/roles/anti-ai-lint.js";
+const dir = "data/jobs";
+const files = fs.readdirSync(dir).map(f => ({ f, m: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.m - a.m).slice(0, 7);
+for (const { f } of files) {
+  const txt = fs.readFileSync(path.join(dir, f), "utf8");
+  const r = detectAiSlop(txt);
+  console.log(`${f} | slop=${r.score} | needsRewrite=${r.needsHumanize}`);
+  if (r.needsHumanize) process.exitCode = 1;
+}
+'
+```
+
+4. **驗收確認點**：
+   - Schema 2.0 卡片底部出現可點擊按鈕（`定稿`、`改短一點`、`出配圖`、`定稿開拍包`、`起草修改信`、`確認已核`、`看完整版`）
+   - 卡片內**無** `|` 表格、**無** `###` 裸標記、**無**中間棒長文刷屏
+   - `data/generated/*.png` 有產出實體封面圖且已上傳進群
+   - `logs/stderr.log` 無連續錯誤或 401/403/99991672
+
+### Phase 6：正式上線鎖定安全與防休眠
+
+1. **自動抓授權成員 `open_id`**（測試完務必鎖回白名單！）：
+   - 先從 `im/v1/chats/<chat_id>/members` 或老闆測試訊息取得 `open_id`，填入 `.env`：
+     ```env
+     ALLOW_OPEN_IDS=ou_boss,ou_admin,ou_ops
+     ALLOW_ALL_USERS=false
+     ```
+   - 重啟：`./scripts/launchd.sh restart`
+2. **Mac mini 防休眠（需 `sudo`）**：
+   ```bash
+   sudo pmset -a sleep 0 displaysleep 10 autorestart 1
+   ```
+
+---
+
+## 4. 實戰踩坑速查（已踩過、別再踩）
+
+1. **Bot-to-Bot 事件不觸發**：Lark 預設抑制機器人互發的 `im.message.receive_v1` → 本專案已透過 `HandoffOrchestrator` 內部匯流排＋視覺 `<at>` 標籤解決。
+2. **群組歷史卡片格式**：Lark `im.v1.message.list` 回傳的互動卡片內容是巢狀 `{ tag: "text", text }` 陣列（非 `content`）→ 已在 `src/lark/region-bridge.ts` 用 `extractNestedCardText()` 遞迴解析並附 `HH:mm` 時間戳。
+3. **Seedance 區域別弄反**：`ark.cn-beijing.volces.com`（中國區 `doubao-seedance-2-6-261215`）與 `ark.ap-southeast.bytepluses.com`（國際區 `dreamina-seedance-2-6-261215`）的 Key 不互通，回 401 就是填反。
+4. **群名讀不到 (`99991672`)**：缺少 `im:chat:readonly`；補開後要重發 `v1.0.1` 才生效。
+5. **非 `@` 訊息讀不到**：缺少 `im:message.group_msg`；補開並重發版本才生效。
+6. **換機器必先停舊機**：`./scripts/launchd.sh uninstall`，否則兩台機器同時掛同組 App ID 會互搶事件。
+7. **Lark Schema 2.0 卡片按鈕**：必須有 `"schema": "2.0"`、`body.elements` 與 `behaviors: [{ type: "callback", value: ... }]`，並開通 `card.action.trigger` 長連接回調。
+8. **小紅書/抖音不建議非官方自動發文**：易風控封號，目前採 `data/schedules.json` 到點推確認卡片最穩。
