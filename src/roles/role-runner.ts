@@ -3,6 +3,11 @@ import path from "node:path";
 import type { AppConfig } from "../config.js";
 import { detectAiSlop } from "./anti-ai-lint.js";
 import { parseDirective } from "./handoff-bus.js";
+import {
+  getRoleReasoningEffort,
+  isRoleHumanizeEnabled,
+  ROLE_REGISTRY,
+} from "./registry.js";
 import { loadRolePlaybook } from "./role-config.js";
 import { generateOpenAiImage, parseImageSpecJson } from "./tools/image-gen.js";
 import { extractUniqueUrls, fetchLiveTwitterTopics } from "./tools/x-trends.js";
@@ -10,6 +15,7 @@ import type {
   RoleDefinition,
   RoleExecutionInput,
   RoleExecutionResult,
+  RoleKey,
 } from "./types.js";
 
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -207,16 +213,11 @@ async function callOpenAiText(params: {
 async function humanizeDraftIfNeeded(params: {
   config: AppConfig;
   text: string;
-  roleKey: string;
+  roleKey: RoleKey;
   signal?: AbortSignal;
 }): Promise<string> {
   if (!params.config.claude.apiKey) return params.text;
-  if (
-    params.roleKey === "visual-designer" ||
-    params.roleKey === "accountant" ||
-    params.roleKey === "legal-counsel" ||
-    params.roleKey === "qa-director"
-  ) {
+  if (!isRoleHumanizeEnabled(params.roleKey)) {
     return params.text;
   }
 
@@ -432,7 +433,7 @@ export class RoleRunner {
         systemPrompt: playbook,
         userPrompt: contextHeader,
         imagePaths,
-        reasoningEffort: "medium",
+        reasoningEffort: getRoleReasoningEffort(role.key) ?? "medium",
         signal: input.signal,
       });
       rawText = oaiRes.text;
@@ -443,7 +444,7 @@ export class RoleRunner {
       rawText = `${rawText}\n\n⚠️ （以上内容接近长度上限已自动收口，如需续写请回复「继续」。）`;
     }
 
-    const parsed = parseDirective(rawText, { isQa: role.key === "qa-director" });
+    const parsed = parseDirective(rawText, { isQa: Boolean(ROLE_REGISTRY[role.key]?.isQa) });
     const humanizedClean = await humanizeDraftIfNeeded({
       config: this.config,
       text: parsed.cleanText,

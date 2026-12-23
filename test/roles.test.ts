@@ -55,6 +55,21 @@ test("parseDirective handles HANDOFF, VERDICT:PASS, and VERDICT:REVISE", () => {
   assert.equal(unknownTarget.directive.kind, "blocked");
 });
 
+test("ROLE_REGISTRY enforces handoff allowlist and disables humanize on R2/QA roles", async () => {
+  const { canRoleHandoffTo, isRoleHumanizeEnabled, ROLE_KEYS, ROLE_REGISTRY } = await import(
+    "../src/roles/registry.js"
+  );
+  assert.equal(ROLE_KEYS.length >= 9, true);
+  assert.equal(canRoleHandoffTo("copywriter", "visual-designer"), true);
+  assert.equal(canRoleHandoffTo("copywriter", "accountant"), false);
+  assert.equal(canRoleHandoffTo("accountant", "copywriter"), false);
+  assert.equal(isRoleHumanizeEnabled("accountant"), false);
+  assert.equal(isRoleHumanizeEnabled("legal-counsel"), false);
+  assert.equal(isRoleHumanizeEnabled("qa-director"), false);
+  assert.equal(isRoleHumanizeEnabled("copywriter"), true);
+  assert.equal(ROLE_REGISTRY["qa-director"].isQa, true);
+});
+
 test("formatLarkMention emits real Lark <at> when open_id exists", () => {
   assert.equal(
     formatLarkMention("文案生成", "ou_123abc"),

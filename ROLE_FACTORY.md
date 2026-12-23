@@ -146,30 +146,35 @@ npm run role:new -- --key procurement-specialist --dept procurement --name "采�
 - 按 `src/roles/ledger-store.ts` 范式，先写好所有需要**精确计算 / 持久追踪 / 去重 / 幂等**的确定性模块与单元测试。
 - 把 `evals.jsonl` 补齐真实考题（建议 ≥ 20～40 题，覆盖正常、取舍、缺资料、假数据、工具故障、越权、重复、记忆、交接与 AI 味）。
 
-### Step 3：注册到代码（当前最小改动清单）
+### Step 3：注册到代码（已收敛为单一 `ROLE_REGISTRY`）
 
-1. `src/roles/types.ts`：`RoleKey`（及需要的新 `ChannelContext`）。
-2. `src/roles/role-config.ts`：`TWITTER_ROLE_KEYS`、`ENV_KEY_MAP`、`getTwitterRoleDefinitions()`、`detectChannelContext()`（优先绑定显式 `chat_id`→场景，别靠猜关键词！）。
-3. `src/roles/card-renderer.ts`：按钮标签与条件隐藏规则（确保 `element_id: btn_${idx}`）。
-4. `src/roles/squad-coordinator.ts`：`ROLE_CARD_COLORS`、`CHANNEL_TO_PLATFORM`（如适用）、以及專屬 button callback 與 `approve` 確認文案。
-5. `src/roles/role-runner.ts`：若屬數值/合約/高嚴謹職位，加入 `humanizeDraftIfNeeded()` 排除清單，避免自動洗稿改掉數字或關鍵條款。
-6. `src/roles/handoff-bus.ts`：若需串入自動交接，確認目標與權限合法（**非 QA 角色禁止發 `REVISE`**，缺裁決/未知指令一律 `blocked`）。
-7. `.env.example`（僅佔位符）與本機 `.env`（`chmod 600`）。
+1. `src/roles/types.ts`：把新 key 加进 `RoleKey`（如需新群组场景再加 `ChannelContext`）。
+2. [`src/roles/registry.ts`](./src/roles/registry.ts)：在 `ROLE_REGISTRY` 新增 1 项配置即可——**自动同步**以下全部行为，无需再改 6 个分散文件：
+   - 职位名称 / 描述 / 部门 / 模型 / `reasoningEffort` / `fallbackModel`
+   - 环境变量名（`LARK_ROLE_<envToken>_APP_ID/SECRET`）
+   - `playbookRelPath`（绝对禁止缺手册上班）
+   - `humanize`（R2/R3 及 QA 角色**必须设为 `false`**，由 `npm run role:check` 强校验！）
+   - `riskLevel`（`R0`～`R3`）与 `allowedHandoffTargets`（跨部门交接白名单）
+   - `cardColor`、`buttons`（含 `hideWhenUnsafe` 自动在阻断/退件/跳过/重复时隐藏批准按钮）
+   - `approveReply` / `approveToast`（简繁体专属确认文案）
+3. `.env.example`（仅占位符）与本机 `.env`（`chmod 600`）。
 
-*(提醒：若只改本機特定群組綁定，寫進 `data/chat-contexts.json`，勿硬編碼進公開 git。)*
+*(提醒：若只改本机特定群组绑定，写进 `data/chat-contexts.json`，勿硬编码进公开 git。)*
 
-### Step 4：執行靜態檢查 + 編譯 + 全量測試
+### Step 4：执行静态检查 + Eval 校验 + 编译 + 全量测试
 
 ```bash
 npm run role:check
+npm run role:eval
 npm run typecheck && npm run build && npm test
 ```
 
-`npm run role:check` 會自動驗證全部已註冊角色：
-- 手冊檔案真實存在且非空殼（防止退化成一句簡介）
-- 無裸 `###` 標題與 Markdown `|` 表格
-- Schema 2.0 按鈕 `element_id` 100% 合規
-- 關鍵環境變數命名與 `evals.jsonl` 格式健康
+`npm run role:check` 会自动验证全部已注册角色：
+- `ROLE_REGISTRY` 元数据完整（含 `approveReply`、合法 `allowedHandoffTargets`、R2/R3/QA 禁自动洗稿）
+- 手册档案真实存在且 ≥200 字（防止退化成一句简介）
+- 无裸 `###` 标题与 Markdown `|` 表格
+- Schema 2.0 按钮 `element_id` 100% 合规且阻断态隐藏批准按钮
+- 全部 `evals.jsonl` JSON 格式健康
 
 ### Step 5：部署 Lark App 並完成真人／真群驗收
 

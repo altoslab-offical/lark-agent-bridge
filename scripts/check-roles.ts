@@ -5,6 +5,7 @@ import {
   type CardVerdictStatus,
   getDefaultRoleButtons,
 } from "../src/roles/card-renderer.js";
+import { ROLE_KEYS, ROLE_REGISTRY } from "../src/roles/registry.js";
 import {
   getTwitterRoleDefinitions,
   TWITTER_ROLE_KEYS,
@@ -18,9 +19,23 @@ const roles = getTwitterRoleDefinitions();
 
 for (const roleKey of TWITTER_ROLE_KEYS) {
   const def = roles[roleKey];
-  if (!def) {
-    errors.push(`ROLE MISSING: ${roleKey} 在 TWITTER_ROLE_KEYS 中但未在 getTwitterRoleDefinitions() 定义`);
+  const reg = ROLE_REGISTRY[roleKey];
+  if (!def || !reg) {
+    errors.push(`ROLE MISSING: ${roleKey} 在 TWITTER_ROLE_KEYS 中但未在 ROLE_REGISTRY 定义`);
     continue;
+  }
+
+  // 0. Registry metadata integrity
+  if (!reg.approveReply.zhCn || !reg.approveToast.zhCn) {
+    errors.push(`MISSING APPROVE COPY: ${roleKey}`);
+  }
+  for (const target of reg.allowedHandoffTargets ?? []) {
+    if (!ROLE_KEYS.includes(target)) {
+      errors.push(`INVALID HANDOFF TARGET: ${roleKey} -> ${target}`);
+    }
+  }
+  if ((reg.isQa || reg.riskLevel === "R2" || reg.riskLevel === "R3") && reg.humanize) {
+    errors.push(`UNSAFE HUMANIZE FLAG: ${roleKey} (${reg.riskLevel}) must set humanize: false`);
   }
 
   // 1. Playbook existence, minimum substance, and card-safe Markdown check

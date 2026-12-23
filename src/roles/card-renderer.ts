@@ -1,8 +1,9 @@
+import { ROLE_REGISTRY, type LarkHeaderColor, type RoleButtonAction } from "./registry.js";
 import type { RoleKey } from "./types.js";
 
 export interface RoleCardButton {
   label: string;
-  action: "approve" | "shorten" | "image" | "detail" | "schedule_hint" | "draft_email" | "shoot_pack";
+  action: RoleButtonAction;
   style?: "primary" | "default" | "danger";
 }
 
@@ -12,7 +13,7 @@ export interface RoleCardOptions {
   title: string;
   subtitle?: string;
   markdown: string;
-  color?: "blue" | "wathet" | "turquoise" | "green" | "yellow" | "orange" | "red" | "carmine" | "violet" | "purple" | "indigo" | "grey";
+  color?: LarkHeaderColor;
   roleKey?: RoleKey;
   jobId?: string;
   footerNote?: string;
@@ -204,8 +205,8 @@ export function buildProgressCard(params: {
 }
 
 /**
- * Default one-tap executive buttons per role.
- * Hides `定稿` / `确认已核` automatically on `blocked`, `revise`, `skip`, or `duplicate` states.
+ * Default one-tap executive buttons derived directly from `ROLE_REGISTRY`.
+ * Automatically hides unsafe actions (`hideWhenUnsafe`) on `blocked`, `revise`, `skip`, or `duplicate`.
  */
 export function getDefaultRoleButtons(
   roleKey: RoleKey,
@@ -213,38 +214,20 @@ export function getDefaultRoleButtons(
   simplified = true,
   verdictStatus: CardVerdictStatus = "normal",
 ): RoleCardButton[] {
+  const isUnsafe =
+    verdictStatus === "blocked" ||
+    verdictStatus === "revise" ||
+    verdictStatus === "skip" ||
+    verdictStatus === "duplicate";
+  const presets = ROLE_REGISTRY[roleKey]?.buttons ?? [];
   const list: RoleCardButton[] = [];
-  const allowApprove =
-    verdictStatus !== "blocked" &&
-    verdictStatus !== "revise" &&
-    verdictStatus !== "skip" &&
-    verdictStatus !== "duplicate";
-
-  if (roleKey === "copywriter" || roleKey === "qa-director") {
-    if (allowApprove) {
-      list.push({ label: "定稿", action: "approve", style: "primary" });
-    }
-    list.push({ label: simplified ? "改短一点" : "改短一點", action: "shorten" });
-    if (roleKey === "copywriter" && allowApprove) {
-      list.push({ label: simplified ? "出配图" : "出配圖", action: "image" });
-    }
-  } else if (roleKey === "patrol-humor" || roleKey === "auto-reply") {
-    if (allowApprove) {
-      list.push({ label: "定稿 A", action: "approve", style: "primary" });
-      list.push({ label: simplified ? "改短一点" : "改短一點", action: "shorten" });
-    }
-  } else if (roleKey === "youtube-script") {
-    if (allowApprove) {
-      list.push({ label: simplified ? "定稿开拍包" : "定稿開拍包", action: "shoot_pack", style: "primary" });
-    }
-    list.push({ label: simplified ? "改短一点" : "改短一點", action: "shorten" });
-  } else if (roleKey === "legal-counsel") {
-    list.push({ label: "起草修改信", action: "draft_email", style: "primary" });
-    list.push({ label: simplified ? "改简短点" : "改簡短點", action: "shorten" });
-  } else if (roleKey === "accountant") {
-    if (allowApprove) {
-      list.push({ label: simplified ? "确认已核" : "確認已核", action: "approve", style: "primary" });
-    }
+  for (const preset of presets) {
+    if (isUnsafe && preset.hideWhenUnsafe) continue;
+    list.push({
+      label: simplified ? preset.labelZhCn : preset.labelZhTw,
+      action: preset.action,
+      style: preset.style,
+    });
   }
   if (hasArchive) {
     list.push({ label: "看完整版", action: "detail" });

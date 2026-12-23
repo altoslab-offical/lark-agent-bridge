@@ -7,23 +7,28 @@
 > **交接給主管或對方的 Antigravity（`anti`）全自動架設？**
 > 請直接讓對方的 `anti` 閱讀 [**ANTI_ONBOARDING.md**](./ANTI_ONBOARDING.md)（內含**全自動取 App ID / Secret、自動開 9 個權限、自動綁長連接、自動抓取群組 `chat_id`、自動去 AI 味稽核的完整指令與腳本**——不必叫老闆手動複製點擊！）。
 >
+> **老闆以後想新增任意新 AI 員工（HR 招聘 / 採購 / 銷售 / 投研 / 客服 / PR 等）？**
+> 請直接讓接手 AI 閱讀 [**ROLE_FACTORY.md**](./ROLE_FACTORY.md)，跑 `npm run role:new` 建立骨架、註冊進單一 [`src/roles/registry.ts`](./src/roles/registry.ts)，並依 Scorecard（≥90 分＋8 項一票否決）完成培訓與驗收！
+>
 > **人工查看三平台建 Bot 教學與移機細節？**
 > 請見 [**HANDOVER.md**](./HANDOVER.md) 與 [**docs/ALL_GROUPS_BLUEPRINT.md**](./docs/ALL_GROUPS_BLUEPRINT.md)。
 
 ## 核心亮點
 
-- **AI 之間真實互 `@` 分工（解決 Lark Bot-to-Bot 抑制）**：視覺上使用真實 `<at user_id="ou_...">` 標籤，底層走本地 [`handoff-bus.ts`](./src/roles/handoff-bus.ts) 安全傳遞（`maxHops=9`、`maxQaRetries=2`），中間幾棒只發 1–2 行精簡通知不刷屏。
-- **硬性去 AI 味（`slop = 0`）**：[`anti-ai-voice.md`](./roles/shared/anti-ai-voice.md) + 確定性檢測器 [`anti-ai-lint.ts`](./src/roles/anti-ai-lint.ts)，命中 AI 套話自動觸發 `claude-sonnet-5-6` 洗稿。
-- **老闆專屬零 `/` 指令 UX**：支援純人話（「**拍**」「**發 A**」「**寫信**」「**出圖**」「**改短**」「**換簡體**」「**明早 9 點發**」「**有啥排期**」「**看完整版**」），免重 `@`。
-- **Lark / 飛書 Schema 2.0 按鈕卡片**：底部自帶可點擊按鈕（`定稿` / `改短一點` / `出配圖` / `定稿開拍包` / `起草修改信` / `確認已核` / `看完整版`）。
-- **真正讀懂群組上下文**：已開通 `im:chat:readonly` + `im:message.group_msg` 並遞迴解析巢狀互動卡片＋`HH:mm` 時間戳，搭配 `data/chat-memory.json` 雙保險。
-- **跨模型盲審 + 多模態看圖/OCR**：`gpt-6.3-astra` 直接逐像素審查 `gpt-image-2.6-sunburst` 生成封面與會計發票/收據；`claude-opus-5-6` 寫文案/腳本/法務合同紅線；`grok-4.7` 原生 `x_search` 抓 24h 真實 X 熱點。
+- **單一 `ROLE_REGISTRY` ＋ AI 員工工廠**：全部職位的模型、`reasoningEffort`、`humanize` 旗標、`riskLevel`（`R0–R3`）、`allowedHandoffTargets`、卡片顏色／按鈕／確認語集中在 [`registry.ts`](./src/roles/registry.ts)，搭配 `npm run role:new` / `npm run role:check` / `npm run role:eval`。
+- **中國大老闆貼身小秘書（預設簡體）＋ 長期記憶**：預設輸出地道簡體中文，語氣俐落懂事但不盲從錯誤前提；支援 `data/employee-memory.json` 跨輪記住公司規矩與老闆偏好（`记住：…` / `你记住什么了` / `忘记+关键词`）。
+- **確定性結構化會計帳本（`data/ledger.json`）**：整數分分幣種精準記帳，冪等去重＋重複報銷亮燈攔截（`⚠️ 先别重复打款` 並自動隱藏批准按鈕），不靠 LLM 心算。
+- **AI 之間真實互 `@` 分工（fail-closed 安全攔停）**：視覺上使用真實 `<at user_id="ou_...">` 標籤，底層走本地 [`handoff-bus.ts`](./src/roles/handoff-bus.ts)（`allowedHandoffTargets` 白名單、`BLOCKED` / 缺 QA 裁決一律安全攔停、禁止非 QA 發返工）。
+- **硬性去 AI 味（`slop = 0`）**：[`anti-ai-voice.md`](./roles/shared/anti-ai-voice.md) + 確定性檢測器 [`anti-ai-lint.ts`](./src/roles/anti-ai-lint.ts)，命中 AI 套話自動觸發 `claude-sonnet-5-6` 審前洗稿（會計／法務／QA／視覺預設不洗稿，避免篡改數字或條款）。
+- **老闆專屬零 `/` 指令 UX**：支援純人話（「**拍**」「**发 A**」「**写信**」「**出图**」「**改短**」「**明早 9 点提醒我发**」「**本月账本**」「**撤销上一笔**」「**看完整版**」），免重 `@`。
+- **Lark / 飛書 Schema 2.0 進階視覺＋原地 PATCH**：頂部紅黃綠藍裁決色條、細灰頁尾、合規按鈕（`element_id: btn_${idx}`），長任務原地 `message.patch` 零刷屏，阻斷／重複／跳過態自動隱藏批准按鈕。
 
 ## 快速上手
 
 ```bash
 npm install
-npm run typecheck && npm run build && npm test   # 基準 40/40 pass
+npm run role:check && npm run role:eval
+npm run typecheck && npm run build && npm test   # 基準 48/48 pass
 
 mkdir -p ~/workspace data/generated data/jobs
 cp .env.example .env && chmod 600 .env
@@ -38,6 +43,7 @@ npm run doctor
 
 | 文件 | 用途 |
 | :--- | :--- |
+| [ROLE_FACTORY.md](./ROLE_FACTORY.md) | **AI 員工工廠**：新增、培訓、接線、評測任意新職位的全攻略（搭配 `npm run role:new`） |
 | [ANTI_ONBOARDING.md](./ANTI_ONBOARDING.md) | **首選**：給接手方 `anti` 的全自動部署、取鑰、稽核與驗收指令書 |
 | [HANDOVER.md](./HANDOVER.md) | 人工交接手冊：Lark / 飛書 / 釘釘三平台建 Bot 細步驟、移機停舊機清單、故障排除 |
 | [docs/ALL_GROUPS_BLUEPRINT.md](./docs/ALL_GROUPS_BLUEPRINT.md) | 全群組 AI 分工藍圖與外部 API 邊界 |

@@ -35,7 +35,9 @@
 
 這套系統不是「把 LLM 接進聊天室」，而是以**中國大廠總裁／騰訊副總驗收標準**設計的 **多 Bot 協作 AI 團隊**：
 
-### A. 核心架構（`src/roles/`）
+### A. 核心架構（`src/roles/` — 單一 `ROLE_REGISTRY` 驅動）
+0. **單一來源註冊表（[`src/roles/registry.ts`](./src/roles/registry.ts)）**：
+   - 全部職位的模型、`reasoningEffort`、`humanize` 旗標、`riskLevel`（`R0–R3`）、`allowedHandoffTargets`、卡片顏色、按鈕、`approveReply` 與環境變數名稱都集中在 `ROLE_REGISTRY`，搭配 `npm run role:new` / `npm run role:check` / `npm run role:eval` 擴充任何新職位（詳見 [**ROLE_FACTORY.md**](./ROLE_FACTORY.md)）。
 1. **一職位一 Bot（獨立身分、獨立頭像、真實互 `@` 分工）**：
    - 7 大業務與行政群組共用 **9 隻職位 Bot**（核心職位跨群複用，不重複亂建 25 隻 Bot 浪費管理員審核）。
    - **解決 Lark/Feishu 平台封鎖 Bot-to-Bot 事件的坑**：Lark 預設不推播機器人發出的 `im.message.receive_v1`（防死循環）。本專案用 [`src/roles/handoff-bus.ts`](./src/roles/handoff-bus.ts) 雙軌解決：

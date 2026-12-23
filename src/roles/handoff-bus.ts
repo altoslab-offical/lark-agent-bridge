@@ -1,4 +1,5 @@
 import { buildCompactProgressReceipt } from "./boss-intents.js";
+import { canRoleHandoffTo, ROLE_REGISTRY } from "./registry.js";
 import { isRoleKey } from "./role-config.js";
 import type {
   HandoffDirective,
@@ -97,9 +98,7 @@ export function buildPipelineContextSummary(job: HandoffJobContext): string {
   return job.history
     .map(
       (h, idx) =>
-        `--- 第 ${idx + 1} 棒：${h.displayName}（${h.modelUsed}）---\n${h.summary}${
-          h.generatedImagePath ? `\n[已生成圖片檔案：${h.generatedImagePath}]` : ""
-        }`,
+        `--- 第 ${idx + 1} 棒：${h.displayName}（${h.modelUsed}）---\n${h.summary}`,
     )
     .join("\n\n");
 }
@@ -152,13 +151,16 @@ export class HandoffOrchestrator {
       }
 
       const role = this.cb.roles[currentRoleKey];
-      const isQa = currentRoleKey === "qa-director";
+      const isQa = Boolean(ROLE_REGISTRY[currentRoleKey]?.isQa);
       const isFinalQaRound = isQa && job.qaRetriesUsed >= job.maxQaRetries;
 
       job.hopsUsed += 1;
       const result = await this.cb.executeRole(role, currentPrompt, job, isFinalQaRound);
 
-      const trimmedArtifact = result.cleanText.slice(0, 6000);
+      const trimmedArtifact =
+        result.cleanText.length > 6000
+          ? `${result.cleanText.slice(0, 6000)}\n\n…（长文已截断，完整内容见归档）`
+          : result.cleanText;
       job.lastArtifactText = trimmedArtifact;
       job.history.push({
         roleKey: role.key,
@@ -194,7 +196,9 @@ export class HandoffOrchestrator {
         result.directive.targetRole &&
         result.directive.targetRole !== role.key
       ) {
-        if (params.autoPipeline || role.key === "auto-reply") {
+        if (!canRoleHandoffTo(role.key, result.directive.targetRole)) {
+          handoffLine = `\n\n---\n🔴 **已拦截非授权交接**：${role.displayName} 无权直接交接给 ${this.cb.roles[result.directive.targetRole].displayName}。`;
+        } else if (params.autoPipeline || role.key === "auto-reply") {
           nextRoleKey = result.directive.targetRole;
           const targetRole = this.cb.roles[nextRoleKey];
           const mention = formatLarkMention(

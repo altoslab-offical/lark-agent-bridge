@@ -16,7 +16,8 @@
     "setup": "tsx scripts/setup.ts",
     "doctor": "tsx scripts/doctor.ts",
     "role:new": "tsx scripts/new-role.ts",
-    "role:check": "tsx scripts/check-roles.ts"
+    "role:check": "tsx scripts/check-roles.ts",
+    "role:eval": "tsx scripts/eval-roles.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.353",

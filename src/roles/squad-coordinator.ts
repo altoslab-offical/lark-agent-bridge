@@ -40,6 +40,10 @@ import {
   LedgerStore,
 } from "./ledger-store.js";
 import {
+  getRoleCardColor,
+  ROLE_REGISTRY,
+} from "./registry.js";
+import {
   detectChannelContext,
   getTwitterRoleDefinitions,
   loadLarkRoleBotCredentials,
@@ -52,21 +56,6 @@ import type {
   RoleDefinition,
   RoleKey,
 } from "./types.js";
-
-const ROLE_CARD_COLORS: Record<
-  RoleKey,
-  "blue" | "wathet" | "turquoise" | "green" | "yellow" | "orange" | "red" | "carmine" | "violet" | "purple" | "indigo" | "grey"
-> = {
-  "topic-scout": "turquoise",
-  copywriter: "indigo",
-  "visual-designer": "purple",
-  "auto-reply": "wathet",
-  "qa-director": "green",
-  "patrol-humor": "orange",
-  "youtube-script": "carmine",
-  accountant: "blue",
-  "legal-counsel": "red",
-};
 
 const CHANNEL_TO_PLATFORM: Record<ChannelContext, SchedulePlatform> = {
   twitter: "x",
@@ -215,7 +204,7 @@ export class TwitterSquadCoordinator {
                 title: role.displayName,
                 subtitle: job.chatName,
                 statusText: visibleText,
-                color: ROLE_CARD_COLORS[role.key],
+                color: getRoleCardColor(role.key),
               }),
             );
           } else {
@@ -271,7 +260,7 @@ export class TwitterSquadCoordinator {
             ? "orange"
             : isDuplicate
               ? "yellow"
-              : ROLE_CARD_COLORS[role.key];
+              : getRoleCardColor(role.key);
         const appliedMem = this.memoryCountByJob.get(job.jobId) ?? 0;
         const footerParts: string[] = [];
         if (result.dataSourceLabel) {
@@ -513,17 +502,13 @@ export class TwitterSquadCoordinator {
     }
 
     if (action === "approve") {
+      const meta = ROLE_REGISTRY[params.roleKey as RoleKey];
       const replyText =
-        params.roleKey === "accountant"
-          ? "好的老板，这笔账已确认记妥！补凭证或有新收支直接丢群里就行。"
-          : params.roleKey === "legal-counsel"
-            ? "好的老板，这版条款已确认！有新合同或对方回复随时发我。"
-            : params.roleKey === "patrol-humor" || params.roleKey === "auto-reply"
-              ? "好的老板，已选定这条！想改语气或换个梗随时说。"
-              : "好的老板，这版定稿了！要定闹钟提醒发，直接跟我说「明早 9 点提醒我发」就行。";
+        meta?.approveReply.zhCn ??
+        "好的老板，这版定稿了！要定闹钟提醒发，直接跟我说「明早 9 点提醒我发」就行。";
       void bridge.sendText(chatId, replyText, params.messageId);
       return {
-        toast: params.roleKey === "accountant" ? "已核对确认" : "已定稿",
+        toast: meta?.approveToast.zhCn ?? "已定稿",
         type: "success",
       };
     }
@@ -1246,7 +1231,7 @@ export class TwitterSquadCoordinator {
               : simplified
                 ? "好的老板，正在办，马上给您结果…"
                 : "好的老闆，正在辦，馬上給您結果…",
-            color: ROLE_CARD_COLORS[params.role.key],
+            color: getRoleCardColor(params.role.key),
           }),
           params.replyToId,
         )
